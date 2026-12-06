@@ -2,6 +2,7 @@ package com.priyanshu.sevya
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.PendingIntent
 import android.content.*
 import android.content.pm.PackageManager
@@ -24,6 +25,7 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import org.json.JSONObject
 import java.util.*
+import com.priyanshu.sevya.agent.AiBrain
 
 class MainActivity : Activity() {
     companion object { var visible: MainActivity? = null }
@@ -31,6 +33,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var logView: TextView
     private lateinit var tts: TextToSpeech
+    private lateinit var aiBrain: AiBrain
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val listenTask = Runnable { listenNow() }
@@ -51,6 +54,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        aiBrain = AiBrain(this)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 40, 40, 40) }
         fun text(t: String, size: Float, color: String) = TextView(this).apply {
             text = t; textSize = size; gravity = Gravity.CENTER; setTextColor(Color.parseColor(color)); setPadding(0, 12, 0, 12)
@@ -61,6 +65,7 @@ class MainActivity : Activity() {
         status = text("READY", 20f, "#35E0FF")
         button("Baat shuru karo") { start() }
         button("Stop") { stop() }
+        button("AI Brain Setup") { showAiSetup() }
         button("1. Permissions do") { askPermissions() }
         button("2. Message padhne ki access do") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         val prefs = getSharedPreferences("sevya", MODE_PRIVATE)
@@ -241,8 +246,58 @@ class MainActivity : Activity() {
             low.startsWith("search ") -> wiki(low.removePrefix("search ").removeSuffix(" karo"))
             low.endsWith(" search karo") -> wiki(low.removeSuffix(" search karo"))
             low.endsWith(" kya hai") || low.endsWith(" kaun hai") -> wiki(low.removeSuffix(" kya hai").removeSuffix(" kaun hai"))
-            else -> say("Yeh abhi mujhe nahi aata. Call, SMS, search, mausam, time ya battery boliye.")
+            else -> askAi(t)
         }
+    }
+
+
+    private fun showAiSetup() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 12, 32, 0)
+        }
+        val keyInput = EditText(this).apply {
+            hint = if (aiBrain.isConfigured()) "API key saved (blank = keep current)" else "Gemini API key"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            singleLine = true
+        }
+        val modelInput = EditText(this).apply {
+            setText(aiBrain.model())
+            hint = "Gemini model"
+            singleLine = true
+        }
+        panel.addView(TextView(this).apply { text = "Gemini API key (encrypted on this phone)" })
+        panel.addView(keyInput)
+        panel.addView(TextView(this).apply { text = "Model name" })
+        panel.addView(modelInput)
+        AlertDialog.Builder(this)
+            .setTitle("SÉVYA AI Brain")
+            .setMessage("Free-tier access depends on Google's current limits. Your key stays in Android Keystore-encrypted app storage.")
+            .setView(panel)
+            .setPositiveButton("Save") { _, _ ->
+                try {
+                    val entered = keyInput.text.toString().trim()
+                    if (entered.isNotEmpty()) aiBrain.saveApiKey(entered)
+                    aiBrain.saveModel(modelInput.text.toString())
+                    say(if (aiBrain.isConfigured()) "AI setup save ho gaya. Ab mujhse kuch bhi poochhiye." else "Gemini API key add kijiye.")
+                } catch (e: Exception) {
+                    say("AI setup save nahi hua. Model name aur key check kijiye.")
+                }
+            }
+            .setNeutralButton("Remove key") { _, _ ->
+                aiBrain.clearApiKey()
+                say("Saved Gemini key remove kar di.")
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun askAi(message: String) {
+        if (!aiBrain.isConfigured()) {
+            say("Is sawaal ka jawab dene ke liye pehle AI Brain Setup mein free Gemini API key add kijiye.")
+            return
+        }
+        online { aiBrain.ask(message) }
     }
 
     private fun open(url: String) {
