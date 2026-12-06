@@ -355,6 +355,175 @@ class MainActivity : Activity() {
         else registerReceiver(smsResult, filter)
     }
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun screenButton(caption: String, action: () -> Unit): Button =
+        Button(this).apply {
+            text = caption
+            isAllCaps = false
+            textSize = 13f
+            minHeight = 0
+            minimumHeight = dp(46)
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+            setTextColor(Color.parseColor("#55E7FF"))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(Color.parseColor("#102337"))
+                setStroke(dp(1), Color.parseColor("#294B63"))
+            }
+            setOnClickListener { action() }
+        }
+
+    private fun showSectionScreen(title: String, subtitle: String, content: LinearLayout.() -> Unit) {
+        val dialog = Dialog(this)
+        val shell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(14))
+            setBackgroundColor(Color.parseColor("#050B18"))
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titles.addView(TextView(this).apply {
+            text = title
+            textSize = 23f
+            setTextColor(Color.parseColor("#55E7FF"))
+            setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+        })
+        titles.addView(TextView(this).apply {
+            text = subtitle
+            textSize = 11f
+            setTextColor(Color.parseColor("#8CA5BC"))
+        })
+        header.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(screenButton("Close") { dialog.dismiss() })
+        shell.addView(header, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
+        val scroll = ScrollView(this)
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.content()
+        scroll.addView(body)
+        shell.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        dialog.setContentView(shell)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.parseColor("#050B18")))
+        dialog.show()
+        dialog.window?.setLayout(-1, -1)
+    }
+
+    private fun addScreenAction(parent: LinearLayout, title: String, description: String, action: () -> Unit) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#0D1B2B"))
+                setStroke(dp(1), Color.parseColor("#203D52"))
+            }
+            setOnClickListener { action() }
+        }
+        card.addView(TextView(this).apply {
+            text = title
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+        })
+        card.addView(TextView(this).apply {
+            text = description
+            textSize = 11f
+            setTextColor(Color.parseColor("#8CA5BC"))
+            setPadding(0, dp(4), 0, 0)
+        })
+        parent.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
+    }
+
+    private fun showToolsScreen() {
+        showSectionScreen("SÉVYA Tools", "Read, inspect and control with permission") {
+            addScreenAction(this, "Read an image", "Extract text from a photo using OCR") { openImageForOcr() }
+            addScreenAction(this, "Read PDF / document", "Open PDF, DOCX or text files") { openDocumentForReading() }
+            addScreenAction(this, "Read current screen", "Read text using the enabled Accessibility service") { readScreenOcr() }
+            addScreenAction(this, "Live weather", "Current conditions and a 3-day forecast") { showDashboardWeatherCityDialog() }
+            addScreenAction(this, "Installed apps", "Browse apps available to launch") { showInstalledApps() }
+            addScreenAction(this, "Call a contact", "Choose a contact; confirmation is required") { showCallDialog() }
+            addScreenAction(this, "Send an SMS", "Review recipient and message before sending") { showSmsDialog() }
+            addScreenAction(this, "Battery status", "Read the phone's current battery level") {
+                val level = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                say("Battery " + level + " percent hai.")
+            }
+        }
+    }
+
+    private fun showSettingsScreen() {
+        showSectionScreen("Settings", "Configure SÉVYA on this device") {
+            addScreenAction(this, "AI Brain · Gemini", "Add or update your Gemini API key") { showAiSetup() }
+            addScreenAction(this, "Voice & offline speech", "Choose an installed Hindi or English voice") { showVoiceSetup() }
+            addScreenAction(this, "Speech recognition language", "Switch between Hindi and English") { showRecognitionLanguageSetup() }
+            addScreenAction(this, "Accessibility device control", "Open Android settings to enable SÉVYA") {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            addScreenAction(this, "App permissions", "Microphone, contacts, calls and SMS") { askPermissions() }
+            addScreenAction(this, "Notification access", "Allow SÉVYA to read selected notifications") {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+            addScreenAction(this, "Message and call announcements", "Toggle spoken notification reading") {
+                val prefs = getSharedPreferences("sevya", MODE_PRIVATE)
+                val enabled = !prefs.getBoolean("read", false)
+                prefs.edit().putBoolean("read", enabled).apply()
+                say(if (enabled) "Message reading enabled." else "Message reading disabled.")
+            }
+            addScreenAction(this, "Conversation memory", "Clear saved chat context from this phone") { confirmClearMemory() }
+            addScreenAction(this, "Recent activity", "View or clear the local activity list") { showRecentActivity() }
+        }
+    }
+
+    private fun showChatScreen() {
+        showSectionScreen("Chat with SÉVYA", "Type a command or use voice") {
+            val transcript = TextView(this@MainActivity).apply {
+                text = logView.text
+                textSize = 14f
+                setTextColor(Color.parseColor("#EAF6FF"))
+                setPadding(dp(14), dp(14), dp(14), dp(14))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(16).toFloat()
+                    setColor(Color.parseColor("#0D1B2B"))
+                    setStroke(dp(1), Color.parseColor("#203D52"))
+                }
+            }
+            addView(transcript, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+            val input = EditText(this@MainActivity).apply {
+                hint = "Message SÉVYA…"
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#71889D"))
+                textSize = 15f
+                minLines = 2
+                maxLines = 4
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(Color.parseColor("#0B1725"))
+                    setStroke(dp(1), Color.parseColor("#29465B"))
+                }
+            }
+            addView(input, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            val actions = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            actions.addView(screenButton(if (active) "Stop voice" else "Start voice") {
+                if (active) stop() else start()
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(5) })
+            actions.addView(screenButton("Send") {
+                val message = input.text.toString().trim()
+                if (message.isNotEmpty()) {
+                    input.text.clear()
+                    handle(message)
+                    transcript.text = logView.text
+                }
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5) })
+            addView(actions)
+        }
+    }
+
     private fun showInstalledApps() {
         val apps = appCatalog.listLaunchableApps()
         if (apps.isEmpty()) { say("Installed apps ki list nahi mil paayi."); return }
