@@ -57,9 +57,11 @@ jobs:
           # GitHub-hosted runners may not expose KVM. Permit TCG fallback.
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
-          api-level: 30
-          target: google_apis
+          # Use a lighter AOSP image to avoid system_server death on TCG-only runners.
+          api-level: 28
+          target: default
           arch: x86_64
           emulator-boot-timeout: 900
           disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 3072 -cores 2
           script: bash scripts/emulator-smoke-test.sh
