@@ -104,11 +104,23 @@ class AiBrain(private val context: Context) {
             }
 
             val json = JSONObject(responseText)
-            val answer = json.optJSONArray("candidates")
-                ?.optJSONObject(0)?.optJSONObject("content")
-                ?.optJSONArray("parts")?.optJSONObject(0)?.optString("text")
-                ?.trim().orEmpty()
-            if (answer.isBlank()) return "AI ka response khaali aaya. Dobara poochhiye."
+            val candidate = json.optJSONArray("candidates")?.optJSONObject(0)
+            val parts = candidate?.optJSONObject("content")?.optJSONArray("parts")
+            val answer = if (parts == null) "" else (0 until parts.length())
+                .mapNotNull { index -> parts.optJSONObject(index)?.optString("text")?.trim()?.takeIf { it.isNotBlank() } }
+                .joinToString("\n")
+                .trim()
+            if (answer.isBlank()) {
+                val blockReason = json.optJSONObject("promptFeedback")?.optString("blockReason")
+                val finishReason = candidate?.optString("finishReason")
+                return when {
+                    !blockReason.isNullOrBlank() && blockReason != "null" ->
+                        "Gemini ne safety policy ke kaaran is request ko block kiya ($blockReason)."
+                    !finishReason.isNullOrBlank() && finishReason != "null" ->
+                        "Gemini response complete nahi hua ($finishReason). Dobara poochhiye."
+                    else -> "AI ka response khaali aaya. Dobara poochhiye."
+                }
+            }
 
             old.put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", clean))))
             old.put(JSONObject().put("role", "model").put("parts", JSONArray().put(JSONObject().put("text", answer))))
