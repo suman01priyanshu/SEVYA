@@ -342,7 +342,12 @@ class MainActivity : Activity() {
             if (ttsReady) {
                 val availableVoices = tts.voices.orEmpty().filter { it.locale.language in setOf("hi", "en") }
                 val savedVoice = getSharedPreferences("sevya_voice", MODE_PRIVATE).getString("voice_name", null)
+                val isFemaleNamedVoice: (Voice) -> Boolean = { voice ->
+                    voice.name.contains("female", true) || voice.name.contains("woman", true) || voice.name.contains("fem", true)
+                }
                 val selectedVoice = savedVoice?.let { name -> availableVoices.firstOrNull { it.name == name } }
+                    ?: availableVoices.firstOrNull { isFemaleNamedVoice(it) && !it.isNetworkConnectionRequired }
+                    ?: availableVoices.firstOrNull { isFemaleNamedVoice(it) }
                     ?: availableVoices.firstOrNull { !it.isNetworkConnectionRequired && it.locale.language == "hi" }
                     ?: availableVoices.firstOrNull { !it.isNetworkConnectionRequired }
                     ?: availableVoices.firstOrNull { it.locale.language == "hi" }
