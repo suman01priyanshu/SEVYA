@@ -1,4 +1,5 @@
 name: Build SEVYA Android APK
+# Validate the corrected emulator smoke-test script on every feature-branch push.
 # Each run validates the exact current feature-branch snapshot.
 
 on:
