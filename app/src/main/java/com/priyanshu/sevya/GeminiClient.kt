@@ -97,7 +97,7 @@ object GeminiClient {
                 )
                 .put(
                     "generationConfig",
-                    JSONObject().put("temperature", 0.7).put("maxOutputTokens", 700)
+                    JSONObject()put("maxOutputTokens", 700)
                 )
             connection.outputStream.use {
                 it.write(requestBody.toString().toByteArray(Charsets.UTF_8))
