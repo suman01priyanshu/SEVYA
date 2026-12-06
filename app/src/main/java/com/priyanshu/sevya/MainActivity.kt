@@ -169,7 +169,11 @@ class MainActivity : Activity() {
             setPadding(dp(10), dp(7), dp(12), dp(7))
             background = rounded(Color.parseColor("#0A1928"), strokeColor, 22)
         }
-        val avatar = HologramAvatarView(this)
+        val avatar = ImageView(this).apply {
+            setImageResource(R.drawable.sevya_avatar)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            contentDescription = "SÉVYA holographic female avatar"
+        }
         hero.addView(avatar, LinearLayout.LayoutParams(dp(116), dp(126)))
         val heroText = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
