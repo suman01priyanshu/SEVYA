@@ -259,7 +259,7 @@ class MainActivity : Activity() {
         val keyInput = EditText(this).apply {
             hint = if (aiBrain.isConfigured()) "API key saved (blank = keep current)" else "Gemini API key"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            singleLine = true
+            setSingleLine(true)
         }
         val modelInput = EditText(this).apply {
             setText(aiBrain.model())
