@@ -149,6 +149,8 @@ class MainActivity : Activity() {
         settingsButton("Read image with OCR") { openImageForOcr() }
         settingsButton("Read current screen · OCR") { readScreenOcr() }
         settingsButton("Voice & offline speech settings") { showVoiceSetup() }
+        settingsButton("Speech language · Hindi / English") { showRecognitionLanguageSetup() }
+        settingsButton("Clear conversation memory") { confirmClearMemory() }
         settingsButton("Enable device control  ·  Accessibility") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         settingsButton("Grant microphone and phone permissions") { askPermissions() }
         settingsButton("Enable message notifications access") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
@@ -512,6 +514,31 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+
+    private fun showRecognitionLanguageSetup() {
+        val choices = arrayOf("Hindi (India)", "English (India)")
+        val tags = arrayOf("hi-IN", "en-IN")
+        val prefs = getSharedPreferences("sevya_voice", MODE_PRIVATE)
+        val selected = if (prefs.getString("recognition_language", "hi-IN") == "en-IN") 1 else 0
+        AlertDialog.Builder(this).setTitle("Speech recognition language")
+            .setSingleChoiceItems(choices, selected) { dialog, which ->
+                prefs.edit().putString("recognition_language", tags[which]).apply()
+                dialog.dismiss()
+                say(if (which == 0) "Hindi speech selected." else "English speech selected.")
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun confirmClearMemory() {
+        AlertDialog.Builder(this).setTitle("Clear conversation memory?")
+            .setMessage("This deletes SÉVYA's saved chat context on this phone. It cannot be undone.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Clear") { _, _ ->
+                aiBrain.clearHistory()
+                logView.text = "Conversation memory cleared."
+                say("Conversation memory clear kar di.")
+            }.show()
     }
 
     private fun showAiSetup() {
