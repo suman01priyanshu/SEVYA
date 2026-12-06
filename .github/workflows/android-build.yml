@@ -1,4 +1,5 @@
 name: Build SEVYA Android APK
+# Each run validates the exact current feature-branch snapshot.
 
 on:
   workflow_dispatch:
