@@ -530,6 +530,26 @@ class MainActivity : Activity() {
 
     private fun showChatScreen() {
         showSectionScreen("Chat with SÉVYA", "Type a command or use voice") {
+            val identity = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                background = rounded(Color.parseColor("#0A1928"), Color.parseColor("#285D83"), 18)
+            }
+            val chatAvatar = ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.sevya_avatar)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                contentDescription = "SÉVYA female holographic avatar"
+            }
+            identity.addView(chatAvatar, LinearLayout.LayoutParams(dp(58), dp(58)))
+            val identityText = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), 0, 0, 0)
+            }
+            identityText.addView(label("SÉVYA", 19f, Color.parseColor("#55E7FF"), true))
+            identityText.addView(label("Online · Your AI companion", 11f, Color.parseColor("#B8D5E7")))
+            identity.addView(identityText)
+            addView(identity, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
             val transcript = TextView(this@MainActivity).apply {
                 text = logView.text
                 textSize = 14f
