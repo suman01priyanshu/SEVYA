@@ -1,4 +1,3 @@
-
 name: Build SEVYA Android APK
 
 on:
@@ -6,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - sevya-jarvis-foundation
 
 jobs:
   build:
