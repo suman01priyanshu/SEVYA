@@ -733,6 +733,17 @@ class MainActivity : Activity() {
 
     /** Direct screen-control commands always require a visible confirmation. */
     private fun confirmDirectAction(action: Action, service: SevyaAccessibilityService) {
+        // A confirmation dialog is not sufficient protection for external side effects:
+        // block sensitive screen buttons before offering the user an approval prompt.
+        val sensitiveTarget = Regex(
+            "\\b(send|submit|pay|payment|buy|purchase|order|delete|remove|transfer|confirm|post|publish|share|call|checkout)\\b",
+            RegexOption.IGNORE_CASE
+        )
+        val tapLabel = action.text ?: action.label ?: action.value.orEmpty()
+        if (action.action == Action.TAP && sensitiveTarget.containsMatchIn(tapLabel)) {
+            say("Ye sensitive button hai. SÉVYA ise automatically tap nahi karegi.")
+            return
+        }
         val detail = action.text ?: action.direction ?: ""
         val description = when (action.action) {
             Action.TAP -> "Tap screen item: " + detail
