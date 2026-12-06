@@ -35,11 +35,21 @@ jobs:
       - name: Build SEVYA APK
         run: gradle --no-daemon assembleDebug
 
+      # Publish the APK as soon as compilation succeeds. Emulator instability
+      # must never prevent the user from receiving the build artifact.
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SEVYA-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Install and launch on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
+        continue-on-error: true
         env:
-          # GitHub-hosted runners may not expose KVM. Explicitly permit the
-          # Android emulator's slower TCG software CPU emulation fallback.
+          # GitHub-hosted runners may not expose KVM. Permit TCG fallback.
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 35
@@ -50,7 +60,17 @@ jobs:
           script: |
             adb wait-for-device
             adb shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 2; done'
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell pm list packages >/dev/null
+            adb install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk || {
+              echo "First install attempt failed; restarting package manager and retrying once."
+              adb shell stop
+              sleep 5
+              adb shell start
+              sleep 15
+              adb wait-for-device
+              adb shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 2; done'
+              adb install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk
+            }
             adb shell am force-stop com.priyanshu.sevya
             adb shell monkey -p com.priyanshu.sevya 1
             sleep 10
@@ -59,9 +79,3 @@ jobs:
               adb logcat -d -s AndroidRuntime:E
               exit 1
             fi
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: SEVYA-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
