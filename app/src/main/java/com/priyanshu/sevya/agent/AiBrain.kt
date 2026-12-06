@@ -39,6 +39,8 @@ class AiBrain(private val context: Context) {
         prefs.edit().remove(KEY_CIPHER).remove(KEY_IV).apply()
     }
 
+    fun clearHistory() { historyPrefs.edit().remove("messages").apply() }
+
     fun model(): String = prefs.getString(KEY_MODEL, DEFAULT_MODEL) ?: DEFAULT_MODEL
 
     fun saveModel(model: String) {
