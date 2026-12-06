@@ -492,12 +492,36 @@ class MainActivity : Activity() {
                         TaskKind.SCROLL -> Action(Action.SCROLL, direction = if (routed.target.orEmpty().contains("up") || routed.target.orEmpty().contains("upar")) "up" else "down")
                         else -> Action(Action.PRESS_BACK)
                     }
-                    say(service.execute(action))
+                    confirmDirectAction(action, service)
                 }
                 return true
             }
             else -> return false
         }
+    }
+
+    /** Direct screen-control commands always require a visible confirmation. */
+    private fun confirmDirectAction(action: Action, service: SevyaAccessibilityService) {
+        val detail = action.text ?: action.direction ?: ""
+        val description = when (action.action) {
+            Action.TAP -> "Tap screen item: " + detail
+            Action.TYPE -> "Type into the currently focused field: " + detail
+            Action.SCROLL -> "Scroll " + (action.direction ?: "down")
+            Action.PRESS_BACK -> "Press the Android Back button"
+            else -> "Run " + action.action
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Confirm device action")
+            .setMessage(description + "\n\nSÉVYA will perform this action on the currently open app.")
+            .setNegativeButton("Cancel") { _, _ -> say("Action cancel kar diya.") }
+            .setPositiveButton("Approve") { _, _ ->
+                status.text = "EXECUTING"
+                Thread {
+                    val result = service.execute(action)
+                    handler.post { say(result) }
+                }.start()
+            }
+            .show()
     }
 
     private fun readScreenOcr() {
