@@ -70,7 +70,54 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("read", on).apply() }
         })
         logView = text("", 16f, "#EAF6FF")
-        setContentView(ScrollView(this).apply { setBackgroundColor(Color.parseColor("#061238")); fitsSystemWindows = true; addView(box) })
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#061238"))
+            fitsSystemWindows = true
+        }
+        val scroll = ScrollView(this).apply { addView(box) }
+        root.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(18, 10, 18, 16)
+        }
+        val commandInput = EditText(this).apply {
+            hint = "SEVYA se kuch bhi poochhein..."
+            setHintTextColor(Color.parseColor("#8DA5C8"))
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            maxLines = 3
+            setPadding(18, 10, 18, 10)
+            background = getDrawable(R.drawable.bg_command)
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+        }
+        composer.addView(commandInput, LinearLayout.LayoutParams(0, 52, 1f))
+        val send = Button(this).apply {
+            text = "Send"
+            setOnClickListener {
+                val message = commandInput.text.toString().trim()
+                if (message.isNotEmpty()) {
+                    commandInput.text.clear()
+                    handle(message)
+                }
+            }
+        }
+        composer.addView(send)
+        val power = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_power)
+            contentDescription = "Stop SEVYA"
+            setBackgroundColor(Color.TRANSPARENT)
+            setColorFilter(Color.parseColor("#35E0FF"))
+            setPadding(12, 12, 12, 12)
+            setOnClickListener { stop(); log("SEVYA stopped.") }
+        }
+        composer.addView(power, LinearLayout.LayoutParams(52, 52))
+        root.addView(composer)
+        setContentView(root)
 
         tts = TextToSpeech(this) { code ->
             ttsReady = code == TextToSpeech.SUCCESS
