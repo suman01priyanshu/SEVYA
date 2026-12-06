@@ -58,7 +58,7 @@ class AiBrain(private val context: Context) {
         val contents = JSONArray()
         val previous = historyPrefs.getString("messages", "[]") ?: "[]"
         val old = try { JSONArray(previous) } catch (_: Exception) { JSONArray() }
-        val start = (old.length() - 8).coerceAtLeast(0)
+        val start = (old.length() - 12).coerceAtLeast(0)
         for (i in start until old.length()) contents.put(old.getJSONObject(i))
 
         contents.put(JSONObject()
@@ -125,7 +125,7 @@ class AiBrain(private val context: Context) {
             old.put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", clean))))
             old.put(JSONObject().put("role", "model").put("parts", JSONArray().put(JSONObject().put("text", answer))))
             val bounded = JSONArray()
-            for (i in (old.length() - 12).coerceAtLeast(0) until old.length()) bounded.put(old.get(i))
+            for (i in (old.length() - 16).coerceAtLeast(0) until old.length()) bounded.put(old.get(i))
             historyPrefs.edit().putString("messages", bounded.toString()).apply()
             return answer.take(5000)
         } finally {

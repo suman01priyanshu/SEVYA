@@ -36,9 +36,10 @@ import com.priyanshu.sevya.accessibility.SevyaAccessibilityService
 import com.priyanshu.sevya.intelligence.InstalledAppCatalog
 import com.priyanshu.sevya.intelligence.TaskKind
 import com.priyanshu.sevya.intelligence.TaskRouter
+import com.priyanshu.sevya.documents.DocumentReader
 
 class MainActivity : Activity() {
-    companion object { var visible: MainActivity? = null; private const val REQUEST_OCR_IMAGE = 702 }
+    companion object { var visible: MainActivity? = null; private const val REQUEST_OCR_IMAGE = 702; private const val REQUEST_DOCUMENT = 703 }
 
     private lateinit var status: TextView
     private lateinit var logView: TextView
@@ -146,6 +147,7 @@ class MainActivity : Activity() {
         }
         settingsButton("Connect AI Brain  ·  Gemini") { showAiSetup() }
         settingsButton("Read image with OCR") { openImageForOcr() }
+        settingsButton("Read PDF / document · PDF, DOCX, TXT") { openDocumentForReading() }
         settingsButton("Read current screen · OCR") { readScreenOcr() }
         settingsButton("Voice & offline speech settings") { showVoiceSetup() }
         settingsButton("Speech language · Hindi / English") { showRecognitionLanguageSetup() }
@@ -222,6 +224,7 @@ class MainActivity : Activity() {
         composer.addView(send, LinearLayout.LayoutParams(dp(72), dp(48)).apply { marginStart = dp(8) })
         root.addView(composer)
         setContentView(root)
+        logView.text = getSharedPreferences("sevya_chat", MODE_PRIVATE).getString("log", "") ?: ""
 
         tts = TextToSpeech(this) { code ->
             ttsReady = code == TextToSpeech.SUCCESS
@@ -247,6 +250,11 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_DOCUMENT && resultCode == RESULT_OK) {
+            val documentUri = data?.data ?: return
+            readDocument(documentUri)
+            return
+        }
         if (requestCode != REQUEST_OCR_IMAGE || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
@@ -277,6 +285,41 @@ class MainActivity : Activity() {
         catch (_: android.content.ActivityNotFoundException) { say("File picker available nahi hai.") }
     }
 
+    private fun openDocumentForReading() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
+                "application/pdf",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "text/plain"
+            ))
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        try { startActivityForResult(intent, REQUEST_DOCUMENT) }
+        catch (_: android.content.ActivityNotFoundException) { say("File picker available nahi hai.") }
+    }
+
+    private fun readDocument(uri: Uri) {
+        status.text = "READING DOCUMENT"
+        Thread {
+            val extracted = try { DocumentReader.read(this, uri) }
+            catch (e: Exception) { "ERROR: " + (e.message ?: "Document read nahi ho paaya.") }
+            handler.post {
+                if (extracted.startsWith("ERROR:")) {
+                    say(extracted.removePrefix("ERROR:").trim())
+                } else {
+                    log("DOCUMENT TEXT:\n" + extracted.take(2500))
+                    if (aiBrain.isConfigured()) {
+                        askAi("Read and explain this document. Give a clear summary and important points:\n" + extracted.take(6000))
+                    } else {
+                        say("Document read ho gaya. Gemini connect karne par main iska summary aur meaning bhi samjha sakti hoon. " + extracted.take(350))
+                    }
+                }
+            }
+        }.start()
+    }
+
     private fun showVoiceSetup() {
         if (!ttsReady) { say("Voice engine abhi ready nahi hua. Ek baar phir try kijiye."); return }
         val voices = (tts.voices ?: emptySet()).filter { it.locale.language in setOf("hi", "en") }
@@ -305,7 +348,11 @@ class MainActivity : Activity() {
     private fun askPermissions() = requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO,
         Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE, Manifest.permission.SEND_SMS), 1)
 
-    private fun log(t: String) { logView.text = (t + "\n\n" + logView.text).take(3000) }
+    private fun log(t: String) {
+        val updated = (t + "\n\n" + logView.text).take(3000)
+        logView.text = updated
+        getSharedPreferences("sevya_chat", MODE_PRIVATE).edit().putString("log", updated).apply()
+    }
 
     private fun start() {
         if (!granted(Manifest.permission.RECORD_AUDIO)) { askPermissions(); return }
@@ -560,6 +607,7 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Clear") { _, _ ->
                 aiBrain.clearHistory()
+                getSharedPreferences("sevya_chat", MODE_PRIVATE).edit().clear().apply()
                 logView.text = "Conversation memory cleared."
                 say("Conversation memory clear kar di.")
             }.show()
