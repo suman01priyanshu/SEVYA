@@ -72,6 +72,30 @@ class AgentActionExecutor(
     private val packageResolver: (String) -> String? = { null }
 ) {
     fun execute(actions: List<Action>): String {
+        // Enforce the safety boundary here too: callers must not be able to bypass planner checks.
+        if (actions.isEmpty()) return "No actions to execute."
+        if (actions.size > 5) return "Blocked: a task may contain at most 5 actions."
+        val allowed = setOf(Action.OPEN_APP, Action.TAP, Action.TYPE, Action.SCROLL,
+            Action.PRESS_BACK, Action.PRESS_HOME, Action.READ_SCREEN)
+        if (actions.any { it.action !in allowed }) return "Blocked: the plan contains an unsupported action."
+        if (actions.any { it.action == Action.TYPE } && actions.any { it.action == Action.TAP }) {
+            return "Blocked: text entry and button taps cannot be combined in one automated task."
+        }
+        val sensitiveTapTargets = Regex(
+            "\\b(send|submit|pay|payment|buy|purchase|order|delete|remove|transfer|confirm|post|publish|share|call|checkout)\\b",
+            RegexOption.IGNORE_CASE
+        )
+        val risky = actions.firstOrNull {
+            it.action == Action.TAP && sensitiveTapTargets.containsMatchIn(it.text ?: it.label ?: it.value.orEmpty())
+        }
+        if (risky != null) return "Blocked: SÉVYA will not automate sensitive confirmation buttons."
+        if (actions.any { it.action == Action.TYPE && (it.text ?: it.value).isNullOrBlank() }) {
+            return "Blocked: an empty text-entry action is not allowed."
+        }
+        if (actions.any { it.action == Action.SCROLL && it.direction?.lowercase() !in setOf("up", "down", "left", "right") }) {
+            return "Blocked: invalid scroll direction."
+        }
+
         val service = serviceProvider() ?: return "Enable SÉVYA's Accessibility permission first."
         val results = mutableListOf<String>()
         for (action in actions) {
@@ -79,7 +103,7 @@ class AgentActionExecutor(
                 Action.OPEN_APP -> service.execute(action.copy(packageName = action.packageName ?: packageResolver(action.label.orEmpty())))
                 Action.TAP, Action.TYPE, Action.SCROLL, Action.PRESS_BACK, Action.PRESS_HOME -> service.execute(action)
                 Action.READ_SCREEN -> service.readVisibleText()
-                else -> "Blocked unsupported action: " + action.action
+                else -> return "Blocked unsupported action: " + action.action
             }
             results.add(result)
             if (result.startsWith("Could not") || result.startsWith("No ") || result.startsWith("That app")) break
