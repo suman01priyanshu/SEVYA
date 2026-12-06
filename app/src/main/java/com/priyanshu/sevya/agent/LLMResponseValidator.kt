@@ -62,7 +62,13 @@ object LLMResponseValidator {
                 continue
             }
             
-            actions.add(parseAction(obj))
+            try {
+                actions.add(parseAction(obj))
+            } catch (e: Exception) {
+                // A malformed optional field (for example, a string where x/y must be
+                // integers) must reject the whole plan instead of crashing the app.
+                errors.add("Item $i contains an invalid field: ${e.message ?: "invalid value"}")
+            }
         }
         
         // Never execute a partially repaired plan: one malformed or unknown step
