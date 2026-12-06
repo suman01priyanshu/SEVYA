@@ -65,7 +65,7 @@ class MainActivity : Activity() {
         button("2. Message padhne ki access do") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         val prefs = getSharedPreferences("sevya", MODE_PRIVATE)
         box.addView(Switch(this).apply {
-            text = "Naye message aur call bol kar batao"; setTextColor(Color.WHITE)
+            text = "WhatsApp aur Instagram ke naye messages padho"; setTextColor(Color.WHITE)
             isChecked = prefs.getBoolean("read", false)
             setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("read", on).apply() }
         })
