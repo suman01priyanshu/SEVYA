@@ -26,6 +26,11 @@ import java.text.SimpleDateFormat
 import org.json.JSONObject
 import java.util.*
 import com.priyanshu.sevya.agent.AiBrain
+import com.priyanshu.sevya.agent.Action
+import com.priyanshu.sevya.accessibility.SevyaAccessibilityService
+import com.priyanshu.sevya.intelligence.InstalledAppCatalog
+import com.priyanshu.sevya.intelligence.TaskKind
+import com.priyanshu.sevya.intelligence.TaskRouter
 
 class MainActivity : Activity() {
     companion object { var visible: MainActivity? = null }
@@ -34,6 +39,8 @@ class MainActivity : Activity() {
     private lateinit var logView: TextView
     private lateinit var tts: TextToSpeech
     private lateinit var aiBrain: AiBrain
+    private lateinit var appCatalog: InstalledAppCatalog
+    private val taskRouter = TaskRouter()
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val listenTask = Runnable { listenNow() }
@@ -55,6 +62,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         aiBrain = AiBrain(this)
+        appCatalog = InstalledAppCatalog(this)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 40, 40, 40) }
         fun text(t: String, size: Float, color: String) = TextView(this).apply {
             text = t; textSize = size; gravity = Gravity.CENTER; setTextColor(Color.parseColor(color)); setPadding(0, 12, 0, 12)
@@ -232,6 +240,7 @@ class MainActivity : Activity() {
         }
         val messageMatch = Regex("^(.+?) ko (?:sms|message|msg) (?:bhejo|likho|karo)(?: ki)? ?(.*)$", RegexOption.IGNORE_CASE).find(t)
         val callMatch = Regex("^(.+?) ko (?:call|phone)(?: karo| lagao| lagaon)?$").find(low) ?: Regex("^call (.+)$").find(low)
+        if (dispatchAgentCommand(t)) return
         when {
             low.isEmpty() -> say("Ji Priyanshu.")
             low.contains("whatsapp") -> say("WhatsApp bhejna abhi bana nahi hai.")
@@ -252,6 +261,47 @@ class MainActivity : Activity() {
     }
 
 
+    /** Runs deterministic user-spoken commands; arbitrary LLM plans are not auto-executed. */
+    private fun dispatchAgentCommand(input: String): Boolean {
+        val routed = taskRouter.route(input)
+        when (routed.kind) {
+            TaskKind.OPEN_APP -> {
+                val app = appCatalog.find(routed.appQuery.orEmpty())
+                if (app == null) say("Is naam ka installed app nahi mila.")
+                else {
+                    val launch = packageManager.getLaunchIntentForPackage(app.packageName)
+                    if (launch == null) say(app.label + " open nahi ho paaya.")
+                    else {
+                        stop()
+                        startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        log("SÉVYA: " + app.label + " opened.")
+                    }
+                }
+                return true
+            }
+            TaskKind.SCREEN_READ -> {
+                val service = SevyaAccessibilityService.current()
+                say(service?.readVisibleText() ?: "Pehle Settings mein SÉVYA device control accessibility permission enable kijiye.")
+                return true
+            }
+            TaskKind.SCREEN_TAP, TaskKind.SCREEN_TYPE, TaskKind.SCROLL, TaskKind.NAVIGATE_BACK -> {
+                val service = SevyaAccessibilityService.current()
+                if (service == null) {
+                    say("Pehle Settings mein SÉVYA device control accessibility permission enable kijiye.")
+                } else {
+                    val action = when (routed.kind) {
+                        TaskKind.SCREEN_TAP -> Action(Action.TAP, text = routed.target)
+                        TaskKind.SCREEN_TYPE -> Action(Action.TYPE, text = routed.target)
+                        TaskKind.SCROLL -> Action(Action.SCROLL, direction = if (routed.target.orEmpty().contains("up") || routed.target.orEmpty().contains("upar")) "up" else "down")
+                        else -> Action(Action.PRESS_BACK)
+                    }
+                    say(service.execute(action))
+                }
+                return true
+            }
+            else -> return false
+        }
+    }
     private fun showAiSetup() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
