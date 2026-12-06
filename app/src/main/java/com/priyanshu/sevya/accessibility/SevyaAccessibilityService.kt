@@ -144,10 +144,9 @@ class SevyaAccessibilityService : AccessibilityService() {
         val nodes = mutableListOf<AccessibilityNodeInfo>()
         fun findScrollable(n: AccessibilityNodeInfo, depth: Int) {
             if (depth > 15) return
-            if (n.isScrollable) nodes.add(n)
+            if (n.isScrollable) nodes.add(AccessibilityNodeInfo.obtain(n))
             for (i in 0 until n.childCount) n.getChild(i)?.let { child ->
-                findScrollable(child, depth + 1)
-                child.recycle()
+                try { findScrollable(child, depth + 1) } finally { child.recycle() }
             }
         }
         findScrollable(root, 0)
