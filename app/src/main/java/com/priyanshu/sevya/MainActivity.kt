@@ -340,9 +340,18 @@ class MainActivity : Activity() {
         tts = TextToSpeech(this) { code ->
             ttsReady = code == TextToSpeech.SUCCESS
             if (ttsReady) {
-                tts.language = Locale.forLanguageTag("hi-IN")
+                val availableVoices = tts.voices.orEmpty().filter { it.locale.language in setOf("hi", "en") }
                 val savedVoice = getSharedPreferences("sevya_voice", MODE_PRIVATE).getString("voice_name", null)
-                if (savedVoice != null) tts.voices?.firstOrNull { it.name == savedVoice }?.let { tts.voice = it }
+                val selectedVoice = savedVoice?.let { name -> availableVoices.firstOrNull { it.name == name } }
+                    ?: availableVoices.firstOrNull { !it.isNetworkConnectionRequired && it.locale.language == "hi" }
+                    ?: availableVoices.firstOrNull { !it.isNetworkConnectionRequired }
+                    ?: availableVoices.firstOrNull { it.locale.language == "hi" }
+                if (selectedVoice != null) {
+                    tts.voice = selectedVoice
+                    tts.language = selectedVoice.locale
+                } else {
+                    tts.language = Locale.forLanguageTag("hi-IN")
+                }
             }
         }
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -457,6 +466,7 @@ class MainActivity : Activity() {
 
     private fun showSettingsScreen() {
         showSectionScreen("Settings", "Configure SÉVYA on this device") {
+            addScreenAction(this, "Device readiness", "Check AI, microphone, voice, offline speech and permissions") { showDeviceReadiness() }
             addScreenAction(this, "AI Brain · Gemini", "Add or update your Gemini API key") { showAiSetup() }
             addScreenAction(this, "Voice & offline speech", "Choose an installed Hindi or English voice") { showVoiceSetup() }
             addScreenAction(this, "Speech recognition language", "Switch between Hindi and English") { showRecognitionLanguageSetup() }
@@ -476,6 +486,41 @@ class MainActivity : Activity() {
             addScreenAction(this, "Conversation memory", "Clear saved chat context from this phone") { confirmClearMemory() }
             addScreenAction(this, "Recent activity", "View or clear the local activity list") { showRecentActivity() }
         }
+    }
+
+    private fun showDeviceReadiness() {
+        val notificationListeners = Settings.Secure.getString(
+            contentResolver, Settings.Secure.ENABLED_NOTIFICATION_LISTENERS
+        ).orEmpty()
+        val notificationEnabled = notificationListeners.split(':').any { entry ->
+            ComponentName.unflattenFromString(entry)?.packageName == packageName
+        }
+        val micGranted = granted(Manifest.permission.RECORD_AUDIO)
+        val accessibilityEnabled = SevyaAccessibilityService.isEnabled()
+        val onDeviceSpeech = Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
+        val currentVoice = if (::tts.isInitialized && ttsReady) tts.voice else null
+        val voiceStatus = when {
+            currentVoice == null -> "Not ready"
+            currentVoice.isNetworkConnectionRequired -> "Available · network required"
+            else -> "Available · offline voice"
+        }
+        val rows = listOf(
+            "Gemini AI: " + if (aiBrain.isConfigured()) "API key saved" else "Not connected · add your API key",
+            "Microphone: " + if (micGranted) "Permission granted" else "Permission needed",
+            "Accessibility control: " + if (accessibilityEnabled) "Connected" else "Not enabled or service not connected",
+            "Speech recognition: " + if (onDeviceSpeech) "On-device recognition supported" else "On-device recognition unavailable · system service may use network",
+            "Text-to-speech: " + if (ttsReady) voiceStatus else "Voice engine starting or unavailable",
+            "Notification access: " + if (notificationEnabled) "Enabled" else "Not enabled",
+            "Calls: " + if (granted(Manifest.permission.CALL_PHONE)) "Permission granted" else "Permission needed",
+            "SMS: " + if (granted(Manifest.permission.SEND_SMS)) "Permission granted" else "Permission needed"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("SÉVYA · Device readiness")
+            .setMessage(rows.joinToString("\n\n"))
+            .setPositiveButton("Open permissions") { _, _ -> askPermissions() }
+            .setNeutralButton("Accessibility") { _, _ -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun showChatScreen() {
@@ -713,7 +758,7 @@ class MainActivity : Activity() {
     private fun showVoiceSetup() {
         if (!ttsReady) { say("Voice engine abhi ready nahi hua. Ek baar phir try kijiye."); return }
         val voices = (tts.voices ?: emptySet()).filter { it.locale.language in setOf("hi", "en") }
-            .sortedWith(compareBy<Voice>({ if (it.name.contains("female", true) || it.name.contains("woman", true)) 0 else 1 }, { it.locale.language }, { it.name }))
+            .sortedWith(compareBy<Voice>({ it.name.contains("female", true) || it.name.contains("woman", true) || it.name.contains("fem", true) }.let { if (it) 0 else 1 }, { it.isNetworkConnectionRequired }, { if (it.locale.language == "hi") 0 else 1 }, { it.name }))
         if (voices.isEmpty()) {
             say("Is phone ke TTS engine mein Hindi ya English voice available nahi hai. Google Speech Services mein voice data install kijiye.")
             return
@@ -723,8 +768,10 @@ class MainActivity : Activity() {
             .setItems(labels) { _, index ->
                 val selected = voices[index]
                 if (tts.setVoice(selected) == TextToSpeech.SUCCESS) {
+                    tts.language = selected.locale
                     getSharedPreferences("sevya_voice", MODE_PRIVATE).edit().putString("voice_name", selected.name).apply()
-                    say("Voice update ho gayi. " + selected.locale.displayLanguage + " mein baat kar sakti hoon.")
+                    val mode = if (selected.isNetworkConnectionRequired) "online" else "offline"
+                    say("Voice update ho gayi. " + selected.locale.displayLanguage + " voice selected, " + mode + " mode.")
                 } else say("Ye voice select nahi ho paayi.")
             }.setNegativeButton("Cancel", null).show()
     }
@@ -866,12 +913,12 @@ class MainActivity : Activity() {
     private fun listenNow() {
         if (!active || speaking) return
         recognizer?.destroy()
-        val r = if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
-            SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
-        } else SpeechRecognizer.createSpeechRecognizer(this)
+        val onDeviceAvailable = Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
+        val r = if (onDeviceAvailable) SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+            else SpeechRecognizer.createSpeechRecognizer(this)
         recognizer = r
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(p: Bundle?) { status.text = "LISTENING" }
+            override fun onReadyForSpeech(p: Bundle?) { status.text = if (onDeviceAvailable) "LISTENING · ON-DEVICE" else "LISTENING · SYSTEM SERVICE" }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(v: Float) {}
             override fun onBufferReceived(b: ByteArray?) {}
