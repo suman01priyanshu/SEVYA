@@ -8,8 +8,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.view.Display
 import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.priyanshu.sevya.ocr.MultiScriptOcr
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.priyanshu.sevya.agent.Action
@@ -75,13 +74,13 @@ class SevyaAccessibilityService : AccessibilityService() {
                     onResult("Screenshot image could not be prepared.")
                     return
                 }
-                TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                    .process(InputImage.fromBitmap(bitmap, 0))
-                    .addOnSuccessListener { text ->
-                        onResult(text.text.trim().ifBlank { "No readable text found on this screen." }.take(6000))
-                    }
-                    .addOnFailureListener { onResult("Screen OCR failed. Try again.") }
-                    .addOnCompleteListener { bitmap.recycle() }
+                MultiScriptOcr.process(InputImage.fromBitmap(bitmap, 0), { text ->
+                    onResult(text.trim().ifBlank { "No readable text found on this screen." }.take(6000))
+                    bitmap.recycle()
+                }, {
+                    onResult("Screen OCR failed. Try again.")
+                    bitmap.recycle()
+                })
             }
 
             override fun onFailure(errorCode: Int) {
