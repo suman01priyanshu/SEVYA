@@ -34,7 +34,7 @@ jobs:
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "8.9"
 
@@ -44,7 +44,7 @@ jobs:
       # Publish the APK as soon as compilation succeeds. Emulator instability
       # must never prevent the user from receiving the build artifact.
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: SEVYA-APK
           path: app/build/outputs/apk/debug/app-debug.apk
@@ -65,19 +65,31 @@ jobs:
           emulator-boot-timeout: 900
           disable-animations: true
           script: |
+            # TCG emulators can briefly report offline after boot.
             adb wait-for-device
-            adb shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 2; done'
-            adb shell pm list packages >/dev/null
-            adb install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk || {
-              echo "First install attempt failed; restarting package manager and retrying once."
-              adb shell stop
+            for attempt in $(seq 1 30); do
+              state="$(adb get-state 2>/dev/null || true)"
+              boot="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r' || true)"
+              if [ "$state" = "device" ] && [ "$boot" = "1" ]; then break; fi
+              echo "Waiting for emulator transport ($attempt/30): state=$state boot=$boot"
               sleep 5
-              adb shell start
-              sleep 15
+            done
+            adb get-state
+            adb shell getprop sys.boot_completed
+            installed=0
+            for attempt in $(seq 1 5); do
+              if adb install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk; then
+                installed=1
+                break
+              fi
+              echo "APK install attempt $attempt failed; restarting adb transport."
+              adb kill-server || true
+              sleep 3
+              adb start-server
               adb wait-for-device
-              adb shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 2; done'
-              adb install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk
-            }
+              sleep 10
+            done
+            test "$installed" = "1"
             adb shell am force-stop com.priyanshu.sevya
             adb shell monkey -p com.priyanshu.sevya 1
             sleep 10
