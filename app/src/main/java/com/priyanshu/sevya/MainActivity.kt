@@ -147,6 +147,7 @@ class MainActivity : Activity() {
         }
         settingsButton("Connect AI Brain  ·  Gemini") { showAiSetup() }
         settingsButton("Read image with OCR") { openImageForOcr() }
+        settingsButton("Read current screen · OCR") { readScreenOcr() }
         settingsButton("Voice & offline speech settings") { showVoiceSetup() }
         settingsButton("Enable device control  ·  Accessibility") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         settingsButton("Grant microphone and phone permissions") { askPermissions() }
@@ -493,6 +494,26 @@ class MainActivity : Activity() {
             else -> return false
         }
     }
+
+    private fun readScreenOcr() {
+        val service = SevyaAccessibilityService.current()
+        if (service == null) {
+            say("Pehle Settings mein SÉVYA Accessibility permission enable kijiye.")
+            return
+        }
+        status.text = "CAPTURING SCREEN"
+        service.captureScreenText { extracted ->
+            handler.post {
+                if (extracted.isBlank()) say("Screen par readable text nahi mila.")
+                else {
+                    log("SCREEN OCR:\n" + extracted.take(2500))
+                    if (aiBrain.isConfigured()) askAi("Explain the following text read from my current screen:\n" + extracted)
+                    else say("Screen ka text padh liya. " + extracted.take(400))
+                }
+            }
+        }
+    }
+
     private fun showAiSetup() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
