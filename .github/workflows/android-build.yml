@@ -41,8 +41,6 @@ jobs:
       - name: Build SEVYA APK
         run: gradle --no-daemon assembleDebug
 
-      # Publish the APK as soon as compilation succeeds. Emulator instability
-      # must never prevent the user from receiving the build artifact.
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
@@ -54,7 +52,6 @@ jobs:
       - name: Install and launch on Android emulator
         timeout-minutes: 20
         uses: reactivecircus/android-emulator-runner@v2
-        continue-on-error: true
         env:
           # GitHub-hosted runners may not expose KVM. Permit TCG fallback.
           ANDROID_I_WANT_MY_TCG: "yes"
@@ -63,38 +60,43 @@ jobs:
           target: google_apis
           arch: x86_64
           emulator-boot-timeout: 900
-          disable-animations: true
           script: |
-            # TCG emulators can briefly report offline after boot.
             adb wait-for-device
-            for attempt in $(seq 1 30); do
+            booted=0
+            for attempt in $(seq 1 36); do
               state="$(adb get-state 2>/dev/null || true)"
               boot="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r' || true)"
-              if [ "$state" = "device" ] && [ "$boot" = "1" ]; then break; fi
-              echo "Waiting for emulator transport ($attempt/30): state=$state boot=$boot"
-              sleep 5
-            done
-            adb get-state
-            adb shell getprop sys.boot_completed
-            installed=0
-            for attempt in $(seq 1 5); do
-              if adb install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk; then
-                installed=1
+              if [ "$state" = "device" ] && [ "$boot" = "1" ]; then
+                booted=1
                 break
               fi
-              echo "APK install attempt $attempt failed; restarting adb transport."
-              adb kill-server || true
-              sleep 3
-              adb start-server
-              adb wait-for-device
-              sleep 10
+              echo "Waiting for emulator boot ($attempt/36): state=$state boot=$boot"
+              sleep 5
             done
-            test "$installed" = "1"
+            test "$booted" = "1"
+
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell am force-stop com.priyanshu.sevya
             adb shell monkey -p com.priyanshu.sevya 1
-            sleep 10
-            adb shell pidof com.priyanshu.sevya
+
+            launched=0
+            for attempt in $(seq 1 12); do
+              if adb shell pidof com.priyanshu.sevya 2>/dev/null | grep -q '[0-9]'; then
+                launched=1
+                break
+              fi
+              sleep 5
+            done
+            test "$launched" = "1"
+            sleep 5
             if adb logcat -d -s AndroidRuntime:E | grep -q "FATAL EXCEPTION"; then
               adb logcat -d -s AndroidRuntime:E
               exit 1
             fi
+            echo "SEVYA installed, launched, and remained running without a fatal Android runtime exception."
+
+      - name: Collect emulator diagnostics
+        if: always()
+        run: |
+          adb devices -l || true
+          adb logcat -d -t 250 -s AndroidRuntime:E || true
