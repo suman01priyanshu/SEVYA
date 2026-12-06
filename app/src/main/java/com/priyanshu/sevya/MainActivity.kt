@@ -758,7 +758,12 @@ class MainActivity : Activity() {
     private fun showVoiceSetup() {
         if (!ttsReady) { say("Voice engine abhi ready nahi hua. Ek baar phir try kijiye."); return }
         val voices = (tts.voices ?: emptySet()).filter { it.locale.language in setOf("hi", "en") }
-            .sortedWith(compareBy<Voice>({ it.name.contains("female", true) || it.name.contains("woman", true) || it.name.contains("fem", true) }.let { if (it) 0 else 1 }, { it.isNetworkConnectionRequired }, { if (it.locale.language == "hi") 0 else 1 }, { it.name }))
+            .sortedWith(compareBy<Voice>(
+                { if (it.name.contains("female", true) || it.name.contains("woman", true) || it.name.contains("fem", true)) 0 else 1 },
+                { it.isNetworkConnectionRequired },
+                { if (it.locale.language == "hi") 0 else 1 },
+                { it.name }
+            ))
         if (voices.isEmpty()) {
             say("Is phone ke TTS engine mein Hindi ya English voice available nahi hai. Google Speech Services mein voice data install kijiye.")
             return
