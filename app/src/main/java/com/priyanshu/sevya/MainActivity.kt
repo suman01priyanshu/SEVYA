@@ -187,7 +187,7 @@ class MainActivity : Activity() {
             isFillViewport = true
             clipToPadding = false
             setPadding(0, 0, 0, dp(4))
-            addView(logView, ScrollView.LayoutParams(-1, -2))
+            addView(logView, android.view.ViewGroup.LayoutParams(-1, -2))
         }
         root.addView(conversationScroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
