@@ -65,16 +65,25 @@ object LLMResponseValidator {
             actions.add(parseAction(obj))
         }
         
-        if (actions.size > 50) {
-            errors.add("Suspiciously long action plan (${actions.size} steps) — capped at 50")
-            return ValidationResult(true, actions.take(50), errors, true)
+        // Never execute a partially repaired plan: one malformed or unknown step
+        // invalidates the complete response rather than silently skipping that step.
+        if (errors.isNotEmpty()) {
+            return ValidationResult(false, emptyList(), errors, false)
         }
-        
+        if (actions.isEmpty()) {
+            errors.add("Action plan is empty")
+            return ValidationResult(false, emptyList(), errors, false)
+        }
+        if (actions.size > 5) {
+            errors.add("Action plan exceeds the 5-step safety limit")
+            return ValidationResult(false, emptyList(), errors, false)
+        }
+
         return ValidationResult(
-            isValid = actions.isNotEmpty(),
+            isValid = true,
             actions = actions,
-            errors = errors,
-            wasRepaired = errors.isNotEmpty() && actions.isNotEmpty()
+            errors = emptyList(),
+            wasRepaired = false
         )
     }
     
