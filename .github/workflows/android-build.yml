@@ -52,6 +52,7 @@ jobs:
           retention-days: 14
 
       - name: Install and launch on Android emulator
+        timeout-minutes: 12
         uses: reactivecircus/android-emulator-runner@v2
         continue-on-error: true
         env:
