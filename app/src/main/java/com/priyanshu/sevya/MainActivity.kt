@@ -25,6 +25,10 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import org.json.JSONObject
 import java.util.*
+import android.speech.tts.Voice
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.priyanshu.sevya.agent.AiBrain
 import com.priyanshu.sevya.agent.AgentPlanner
 import com.priyanshu.sevya.agent.AgentActionExecutor
@@ -35,7 +39,7 @@ import com.priyanshu.sevya.intelligence.TaskKind
 import com.priyanshu.sevya.intelligence.TaskRouter
 
 class MainActivity : Activity() {
-    companion object { var visible: MainActivity? = null }
+    companion object { var visible: MainActivity? = null; private const val REQUEST_OCR_IMAGE = 702 }
 
     private lateinit var status: TextView
     private lateinit var logView: TextView
@@ -142,6 +146,8 @@ class MainActivity : Activity() {
             box.addView(btn, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(7) })
         }
         settingsButton("Connect AI Brain  ·  Gemini") { showAiSetup() }
+        settingsButton("Read image with OCR") { openImageForOcr() }
+        settingsButton("Voice & offline speech settings") { showVoiceSetup() }
         settingsButton("Enable device control  ·  Accessibility") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         settingsButton("Grant microphone and phone permissions") { askPermissions() }
         settingsButton("Enable message notifications access") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
@@ -217,7 +223,11 @@ class MainActivity : Activity() {
 
         tts = TextToSpeech(this) { code ->
             ttsReady = code == TextToSpeech.SUCCESS
-            if (ttsReady) tts.language = Locale("hi", "IN")
+            if (ttsReady) {
+                tts.language = Locale.forLanguageTag("hi-IN")
+                val savedVoice = getSharedPreferences("sevya_voice", MODE_PRIVATE).getString("voice_name", null)
+                if (savedVoice != null) tts.voices?.firstOrNull { it.name == savedVoice }?.let { tts.voice = it }
+            }
         }
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
@@ -231,6 +241,61 @@ class MainActivity : Activity() {
     }
 
     override fun onResume() { super.onResume(); visible = this }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_OCR_IMAGE || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+        try {
+            val image = InputImage.fromFilePath(this, uri)
+            status.text = "READING IMAGE"
+            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(image)
+                .addOnSuccessListener { result ->
+                    val extracted = result.text.trim()
+                    if (extracted.isBlank()) say("Image mein readable text nahi mila.")
+                    else {
+                        log("OCR TEXT:\n" + extracted.take(2500))
+                        if (aiBrain.isConfigured()) askAi("Read this extracted image text and help me understand it:\n" + extracted.take(5000))
+                        else say("Image ka text padh liya. Gemini connect karne par main iska meaning bhi samjha sakti hoon. " + extracted.take(350))
+                    }
+                }
+                .addOnFailureListener { say("Image OCR nahi ho paaya. Dusri clear image try kijiye.") }
+        } catch (_: Exception) {
+            say("Image open nahi ho paayi. Gallery se JPG ya PNG choose kijiye.")
+        }
+    }
+
+    private fun openImageForOcr() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        try { startActivityForResult(intent, REQUEST_OCR_IMAGE) }
+        catch (_: android.content.ActivityNotFoundException) { say("File picker available nahi hai.") }
+    }
+
+    private fun showVoiceSetup() {
+        if (!ttsReady) { say("Voice engine abhi ready nahi hua. Ek baar phir try kijiye."); return }
+        val voices = (tts.voices ?: emptySet()).filter { it.locale.language in setOf("hi", "en") }
+            .sortedWith(compareBy<Voice>({ if (it.name.contains("female", true) || it.name.contains("woman", true)) 0 else 1 }, { it.locale.language }, { it.name }))
+        if (voices.isEmpty()) {
+            say("Is phone ke TTS engine mein Hindi ya English voice available nahi hai. Google Speech Services mein voice data install kijiye.")
+            return
+        }
+        val labels = voices.map { it.name + " · " + it.locale.toLanguageTag() + " · " + if (it.isNetworkConnectionRequired) "Online" else "Offline" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Choose SÉVYA voice")
+            .setItems(labels) { _, index ->
+                val selected = voices[index]
+                if (tts.setVoice(selected) == TextToSpeech.SUCCESS) {
+                    getSharedPreferences("sevya_voice", MODE_PRIVATE).edit().putString("voice_name", selected.name).apply()
+                    say("Voice update ho gayi. " + selected.locale.displayLanguage + " mein baat kar sakti hoon.")
+                } else say("Ye voice select nahi ho paayi.")
+            }.setNegativeButton("Cancel", null).show()
+    }
+
     override fun onPause() { visible = null; stop(); super.onPause() }
     override fun onDestroy() {
         unregisterReceiver(smsResult); recognizer?.destroy(); tts.shutdown(); super.onDestroy()
@@ -281,7 +346,9 @@ class MainActivity : Activity() {
     private fun listenNow() {
         if (!active || speaking) return
         recognizer?.destroy()
-        val r = SpeechRecognizer.createSpeechRecognizer(this)
+        val r = if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+        } else SpeechRecognizer.createSpeechRecognizer(this)
         recognizer = r
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(p: Bundle?) { status.text = "LISTENING" }
@@ -306,7 +373,8 @@ class MainActivity : Activity() {
         })
         r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN"))
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, getSharedPreferences("sevya_voice", MODE_PRIVATE).getString("recognition_language", "hi-IN"))
+            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true))
     }
 
     private fun handle(raw: String) {
