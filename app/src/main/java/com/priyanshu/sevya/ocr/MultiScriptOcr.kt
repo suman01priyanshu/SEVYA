@@ -10,6 +10,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 /**
  * Runs both bundled script recognizers so Hindi (Devanagari) and Latin text
  * can be extracted from the same image. A partial recognizer success is kept.
+ * Both models are bundled with the app; no first-use model download is required.
  */
 object MultiScriptOcr {
     fun process(
