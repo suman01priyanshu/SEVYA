@@ -42,6 +42,9 @@ class MainActivity : Activity() {
     companion object { var visible: MainActivity? = null; private const val REQUEST_OCR_IMAGE = 702; private const val REQUEST_DOCUMENT = 703 }
 
     private lateinit var status: TextView
+    private lateinit var dashboardWeatherTitle: TextView
+    private lateinit var dashboardWeatherDetails: TextView
+    private lateinit var recentActivityView: TextView
     private lateinit var liveStatusMonitor: LiveStatusMonitor
     private lateinit var logView: TextView
     private lateinit var tts: TextToSpeech
@@ -162,6 +165,29 @@ class MainActivity : Activity() {
         root.addView(liveStrip, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         liveStatusMonitor = LiveStatusMonitor(liveDate, liveClock, networkLabel)
 
+        // Compact live-weather dashboard card. City is configurable and cached locally.
+        val weatherCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13), dp(9), dp(13), dp(9))
+            background = rounded(Color.parseColor("#0A1928"), strokeColor, 16)
+        }
+        val weatherTop = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val weatherHeading = label("LIVE WEATHER", 9f, muted, true)
+        weatherTop.addView(weatherHeading, LinearLayout.LayoutParams(0, -2, 1f))
+        weatherTop.addView(actionButton("City") { showDashboardWeatherCityDialog() })
+        weatherTop.addView(actionButton("Refresh") { refreshDashboardWeather() },
+            LinearLayout.LayoutParams(-2, dp(34)).apply { marginStart = dp(5) })
+        dashboardWeatherTitle = label("Sangrur · Loading…", 15f, cyan, true)
+        dashboardWeatherTitle.setPadding(0, dp(4), 0, dp(2))
+        dashboardWeatherDetails = label("Current temperature and forecast will appear here.", 10f, Color.parseColor("#B8D5E7"))
+        weatherCard.addView(weatherTop)
+        weatherCard.addView(dashboardWeatherTitle)
+        weatherCard.addView(dashboardWeatherDetails)
+        root.addView(weatherCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+
         // Holographic identity card.
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -195,8 +221,14 @@ class MainActivity : Activity() {
         }
         conversationHeader.addView(label("CONVERSATION", 10f, muted, true),
             LinearLayout.LayoutParams(0, -2, 1f))
-        conversationHeader.addView(label("PRIVATE · ON THIS DEVICE", 8f, Color.parseColor("#66839A")))
+        conversationHeader.addView(actionButton("History") { showRecentActivity() })
         root.addView(conversationHeader)
+        recentActivityView = label("", 9f, Color.parseColor("#8CA5BC"))
+        val recentSaved = getSharedPreferences("sevya_activity", MODE_PRIVATE).getString("items", "") ?: ""
+        recentActivityView.text = recentSaved.lineSequence().take(2).joinToString("   •   ")
+        root.addView(recentActivityView, LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(5); leftMargin = dp(2); rightMargin = dp(2)
+        })
 
         logView = TextView(this).apply {
             textSize = 14f
@@ -304,6 +336,7 @@ class MainActivity : Activity() {
         setContentView(root)
         val savedLog = getSharedPreferences("sevya_chat", MODE_PRIVATE).getString("log", "") ?: ""
         if (savedLog.isNotBlank()) logView.text = savedLog
+        refreshDashboardWeather()
 
         tts = TextToSpeech(this) { code ->
             ttsReady = code == TextToSpeech.SUCCESS
@@ -539,6 +572,88 @@ class MainActivity : Activity() {
         val updated = (t + "\n\n" + logView.text).take(3000)
         logView.text = updated
         getSharedPreferences("sevya_chat", MODE_PRIVATE).edit().putString("log", updated).apply()
+        val activityPrefs = getSharedPreferences("sevya_activity", MODE_PRIVATE)
+        val stamp = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date())
+        val entry = stamp + " · " + t.replace(Regex("\\s+"), " ").take(100)
+        val previous = activityPrefs.getString("items", "") ?: ""
+        val items = (listOf(entry) + previous.lineSequence().filter { it.isNotBlank() }.toList()).distinct().take(20)
+        val history = items.joinToString("\n")
+        activityPrefs.edit().putString("items", history).apply()
+        if (::recentActivityView.isInitialized) {
+            recentActivityView.text = items.take(2).joinToString("   •   ")
+        }
+    }
+
+    private fun showRecentActivity() {
+        val items = getSharedPreferences("sevya_activity", MODE_PRIVATE)
+            .getString("items", "") ?: ""
+        val history = if (items.isBlank()) "Abhi koi activity record nahi hui." else items
+        AlertDialog.Builder(this).setTitle("Recent activity")
+            .setMessage(history)
+            .setPositiveButton("Close", null)
+            .setNeutralButton("Clear history") { _, _ ->
+                getSharedPreferences("sevya_activity", MODE_PRIVATE).edit().clear().apply()
+                if (::recentActivityView.isInitialized) recentActivityView.text = "No recent activity yet."
+                say("Recent activity clear kar di.")
+            }.show()
+    }
+
+    private fun showDashboardWeatherCityDialog() {
+        val prefs = getSharedPreferences("sevya_weather", MODE_PRIVATE)
+        val field = EditText(this).apply {
+            setSingleLine(true)
+            hint = "Enter city"
+            setText(prefs.getString("city", "Sangrur"))
+        }
+        AlertDialog.Builder(this).setTitle("Dashboard weather city")
+            .setMessage("Weather card ke liye apna city select kijiye.")
+            .setView(field)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                val city = field.text.toString().trim()
+                if (city.isNotBlank()) {
+                    prefs.edit().putString("city", city).apply()
+                    refreshDashboardWeather(city)
+                } else say("City ka naam likhiye.")
+            }.show()
+    }
+
+    private fun refreshDashboardWeather(city: String =
+        getSharedPreferences("sevya_weather", MODE_PRIVATE).getString("city", "Sangrur") ?: "Sangrur") {
+        if (!::dashboardWeatherTitle.isInitialized || !::dashboardWeatherDetails.isInitialized) return
+        dashboardWeatherTitle.text = "$city · Updating…"
+        dashboardWeatherDetails.text = "Fetching current conditions and 3-day forecast."
+        Thread {
+            val result = try {
+                val places = fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&name=" + Uri.encode(city))
+                    .optJSONArray("results")
+                if (places == null || places.length() == 0) throw IllegalArgumentException("City not found")
+                val place = places.getJSONObject(0)
+                val forecast = fetch("https://api.open-meteo.com/v1/forecast?current=temperature_2m,relative_humidity_2m,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=3&timezone=auto&latitude=" +
+                    place.getDouble("latitude") + "&longitude=" + place.getDouble("longitude"))
+                val current = forecast.getJSONObject("current")
+                val daily = forecast.getJSONObject("daily")
+                val today = daily.getJSONArray("time").getString(0)
+                val high = daily.getJSONArray("temperature_2m_max").getDouble(0).toInt()
+                val low = daily.getJSONArray("temperature_2m_min").getDouble(0).toInt()
+                val rain = daily.getJSONArray("precipitation_probability_max").optInt(0)
+                val date = try { SimpleDateFormat("EEE", Locale.ENGLISH).format(SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(today)!!) }
+                    catch (_: Exception) { "Today" }
+                val title = place.getString("name") + " · " + current.getDouble("temperature_2m").toInt() + "°C"
+                val details = "Humidity " + current.getInt("relative_humidity_2m") + "%  ·  Wind " +
+                    current.getDouble("wind_speed_10m").toInt() + " km/h\n" +
+                    "$date  $low° / $high°  ·  Rain $rain%  ·  Open-Meteo"
+                title to details
+            } catch (_: Exception) {
+                city + " · Weather unavailable" to "Internet ya city name check kijiye. Tap Refresh to retry."
+            }
+            handler.post {
+                if (::dashboardWeatherTitle.isInitialized && ::dashboardWeatherDetails.isInitialized) {
+                    dashboardWeatherTitle.text = result.first
+                    dashboardWeatherDetails.text = result.second
+                }
+            }
+        }.start()
     }
 
     private fun start() {
