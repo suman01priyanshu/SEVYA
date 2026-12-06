@@ -67,73 +67,151 @@ class MainActivity : Activity() {
         aiBrain = AiBrain(this)
         appCatalog = InstalledAppCatalog(this)
         agentPlanner = AgentPlanner(aiBrain)
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 40, 40, 40) }
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val cyan = Color.parseColor("#55E7FF")
+        val muted = Color.parseColor("#93A9C4")
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(22), dp(22), dp(24))
+        }
         fun text(t: String, size: Float, color: String) = TextView(this).apply {
-            text = t; textSize = size; gravity = Gravity.CENTER; setTextColor(Color.parseColor(color)); setPadding(0, 12, 0, 12)
+            text = t
+            textSize = size
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor(color))
+            setPadding(0, dp(5), 0, dp(5))
+            letterSpacing = if (size < 15f) 0.12f else 0.02f
         }.also { box.addView(it) }
-        fun button(t: String, action: () -> Unit) = Button(this).apply { text = t; setOnClickListener { action() } }.also { box.addView(it) }
-        text("S\u00c9VYA", 40f, "#35E0FF")
-        text("PRIYANSHU'S ASSISTANT", 13f, "#E8C26A")
-        status = text("READY", 20f, "#35E0FF")
-        button("Baat shuru karo") { start() }
-        button("Stop") { stop() }
-        button("AI Brain Setup") { showAiSetup() }
-        button("Enable Jarvis device control") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        button("1. Permissions do") { askPermissions() }
-        button("2. Message padhne ki access do") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        fun styledButton(t: String, action: () -> Unit, primary: Boolean = false): Button {
+            return Button(this).apply {
+                text = t
+                isAllCaps = false
+                textSize = 13f
+                setTextColor(if (primary) Color.parseColor("#03111D") else cyan)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(if (primary) Color.parseColor("#55E7FF") else Color.parseColor("#122538"))
+                    if (!primary) setStroke(dp(1), Color.parseColor("#31556C"))
+                }
+                setPadding(dp(12), dp(4), dp(12), dp(4))
+                setOnClickListener { action() }
+            }
+        }
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        brand.addView(TextView(this).apply {
+            text = "SÉVYA"
+            textSize = 31f
+            letterSpacing = 0.20f
+            gravity = Gravity.CENTER
+            setTextColor(cyan)
+            typeface = android.graphics.Typeface.create("sans-serif-light", android.graphics.Typeface.NORMAL)
+        })
+        brand.addView(TextView(this).apply {
+            text = "PRIYANSHU'S ASSISTANT"
+            textSize = 10f
+            letterSpacing = 0.22f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#D1B779"))
+        })
+        box.addView(brand, LinearLayout.LayoutParams(-1, dp(66)))
+        status = text("●  SYSTEM READY", 12f, "#55E7FF")
+        val avatar = HologramAvatarView(this)
+        box.addView(avatar, LinearLayout.LayoutParams(dp(270), dp(270)).apply { gravity = Gravity.CENTER })
+        text("YOUR PERSONAL AI COMPANION", 10f, "#8CAFC4")
+        text("Talk naturally. Ask anything. Get things done.", 13f, "#DDEAF4")
+
+        val primaryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        primaryRow.addView(styledButton("Start voice", { start() }, true), LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(7) })
+        primaryRow.addView(styledButton("Stop", { stop() }), LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(7) })
+        box.addView(primaryRow, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(14) })
+
+        val settingsTitle = TextView(this).apply {
+            text = "ASSISTANT SETTINGS"
+            textSize = 10f
+            letterSpacing = 0.16f
+            setTextColor(muted)
+            setPadding(0, dp(18), 0, dp(7))
+        }
+        box.addView(settingsTitle)
+        fun settingsButton(label: String, action: () -> Unit) {
+            val btn = styledButton(label, action)
+            box.addView(btn, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(7) })
+        }
+        settingsButton("Connect AI Brain  ·  Gemini") { showAiSetup() }
+        settingsButton("Enable device control  ·  Accessibility") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        settingsButton("Grant microphone and phone permissions") { askPermissions() }
+        settingsButton("Enable message notifications access") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+
         val prefs = getSharedPreferences("sevya", MODE_PRIVATE)
         box.addView(Switch(this).apply {
-            text = "Naye message aur call bol kar batao"; setTextColor(Color.WHITE)
+            text = "Read new messages and calls aloud"
+            textSize = 13f
+            setTextColor(Color.WHITE)
             isChecked = prefs.getBoolean("read", false)
             setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("read", on).apply() }
-        })
-        logView = text("", 16f, "#EAF6FF")
+        }, LinearLayout.LayoutParams(-1, dp(48)))
+        val activityLabel = TextView(this).apply {
+            text = "CONVERSATION"
+            textSize = 10f
+            letterSpacing = 0.16f
+            setTextColor(muted)
+            setPadding(0, dp(16), 0, dp(7))
+        }
+        box.addView(activityLabel)
+        logView = TextView(this).apply {
+            textSize = 14f
+            gravity = Gravity.START
+            setTextColor(Color.parseColor("#EAF6FF"))
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#0D1B2B"))
+                setStroke(dp(1), Color.parseColor("#20394C"))
+            }
+            minHeight = dp(76)
+        }
+        box.addView(logView, LinearLayout.LayoutParams(-1, -2))
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#061238"))
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#050B18"), Color.parseColor("#091A2A"), Color.parseColor("#050B18"))
+            )
             fitsSystemWindows = true
         }
-        val scroll = ScrollView(this).apply { addView(box) }
-        root.addView(scroll, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
-        ))
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(box) }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(18, 10, 18, 16)
+            setPadding(dp(14), dp(9), dp(14), dp(14))
+            setBackgroundColor(Color.parseColor("#071321"))
         }
         val commandInput = EditText(this).apply {
-            hint = "SEVYA se kuch bhi poochhein..."
-            setHintTextColor(Color.parseColor("#8DA5C8"))
+            hint = "Message SÉVYA or write: task: open YouTube"
+            setHintTextColor(Color.parseColor("#7D94A9"))
             setTextColor(Color.WHITE)
-            textSize = 15f
+            textSize = 14f
             maxLines = 3
-            setPadding(18, 10, 18, 10)
+            setPadding(dp(16), dp(10), dp(16), dp(10))
             background = getDrawable(R.drawable.bg_command)
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
         }
-        composer.addView(commandInput, LinearLayout.LayoutParams(0, 52, 1f))
-        val send = Button(this).apply {
-            text = "Send"
-            setOnClickListener {
-                val message = commandInput.text.toString().trim()
-                if (message.isNotEmpty()) {
-                    commandInput.text.clear()
-                    handle(message)
-                }
+        composer.addView(commandInput, LinearLayout.LayoutParams(0, dp(52), 1f))
+        val send = styledButton("Send", {
+            val message = commandInput.text.toString().trim()
+            if (message.isNotEmpty()) {
+                commandInput.text.clear()
+                handle(message)
             }
-        }
-        composer.addView(send)
-        val power = ImageButton(this).apply {
-            setImageResource(R.drawable.ic_power)
-            contentDescription = "Stop SEVYA"
-            setBackgroundColor(Color.TRANSPARENT)
-            setColorFilter(Color.parseColor("#35E0FF"))
-            setPadding(12, 12, 12, 12)
-            setOnClickListener { stop(); log("SEVYA stopped.") }
-        }
-        composer.addView(power, LinearLayout.LayoutParams(52, 52))
+        }, true)
+        composer.addView(send, LinearLayout.LayoutParams(dp(72), dp(48)).apply { marginStart = dp(8) })
         root.addView(composer)
         setContentView(root)
 
