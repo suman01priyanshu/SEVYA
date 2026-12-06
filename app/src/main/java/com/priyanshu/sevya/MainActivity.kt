@@ -893,10 +893,26 @@ class MainActivity : Activity() {
             if (places == null) city + " naam ki jagah nahi mili."
             else {
                 val place = places.getJSONObject(0)
-                val now = fetch("https://api.open-meteo.com/v1/forecast?current=temperature_2m,relative_humidity_2m&latitude=" +
-                    place.getDouble("latitude") + "&longitude=" + place.getDouble("longitude")).getJSONObject("current")
-                place.getString("name") + " mein abhi " + now.getDouble("temperature_2m") + " degree Celsius hai, humidity " +
-                    now.getInt("relative_humidity_2m") + " percent. Data Open Meteo se."
+                val forecast = fetch("https://api.open-meteo.com/v1/forecast?current=temperature_2m,relative_humidity_2m,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=3&timezone=auto&latitude=" +
+                    place.getDouble("latitude") + "&longitude=" + place.getDouble("longitude"))
+                val now = forecast.getJSONObject("current")
+                val daily = forecast.getJSONObject("daily")
+                val dates = daily.getJSONArray("time")
+                val highs = daily.getJSONArray("temperature_2m_max")
+                val lows = daily.getJSONArray("temperature_2m_min")
+                val rain = daily.getJSONArray("precipitation_probability_max")
+                val days = (0 until dates.length()).joinToString("\\n") { i ->
+                    val date = dates.getString(i)
+                    val day = try { SimpleDateFormat("EEE", Locale.ENGLISH).format(SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(date)!!) }
+                        catch (_: Exception) { date }
+                    day + ": " + lows.getDouble(i).toInt() + "° / " + highs.getDouble(i).toInt() +
+                        "° · Rain " + rain.optInt(i) + "%"
+                }
+                place.getString("name") + " · LIVE WEATHER\\n" +
+                    "Now: " + now.getDouble("temperature_2m") + "°C\\n" +
+                    "Humidity: " + now.getInt("relative_humidity_2m") + "% · Wind: " +
+                    now.getDouble("wind_speed_10m") + " km/h\\n\\n3-DAY FORECAST\\n" + days +
+                    "\\n\\nSource: Open-Meteo."
             }
         }
     }
