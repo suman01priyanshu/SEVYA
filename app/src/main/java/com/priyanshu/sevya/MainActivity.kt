@@ -495,7 +495,7 @@ class MainActivity : Activity() {
 
     private fun showDeviceReadiness() {
         val notificationListeners = Settings.Secure.getString(
-            contentResolver, Settings.Secure.ENABLED_NOTIFICATION_LISTENERS
+            contentResolver, "enabled_notification_listeners"
         ).orEmpty()
         val notificationEnabled = notificationListeners.split(':').any { entry ->
             ComponentName.unflattenFromString(entry)?.packageName == packageName
