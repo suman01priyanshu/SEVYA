@@ -27,8 +27,7 @@ import org.json.JSONObject
 import java.util.*
 import android.speech.tts.Voice
 import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.priyanshu.sevya.ocr.MultiScriptOcr
 import com.priyanshu.sevya.agent.AiBrain
 import com.priyanshu.sevya.agent.AgentPlanner
 import com.priyanshu.sevya.agent.AgentActionExecutor
@@ -254,17 +253,15 @@ class MainActivity : Activity() {
         try {
             val image = InputImage.fromFilePath(this, uri)
             status.text = "READING IMAGE"
-            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(image)
-                .addOnSuccessListener { result ->
-                    val extracted = result.text.trim()
-                    if (extracted.isBlank()) say("Image mein readable text nahi mila.")
-                    else {
-                        log("OCR TEXT:\n" + extracted.take(2500))
-                        if (aiBrain.isConfigured()) askAi("Read this extracted image text and help me understand it:\n" + extracted.take(5000))
-                        else say("Image ka text padh liya. Gemini connect karne par main iska meaning bhi samjha sakti hoon. " + extracted.take(350))
-                    }
+            MultiScriptOcr.process(image, { extracted ->
+                val text = extracted.trim()
+                if (text.isBlank()) say("Image mein readable text nahi mila.")
+                else {
+                    log("OCR TEXT:\n" + text.take(2500))
+                    if (aiBrain.isConfigured()) askAi("Read this extracted image text and help me understand it:\n" + text.take(5000))
+                    else say("Image ka text padh liya. Gemini connect karne par main iska meaning bhi samjha sakti hoon. " + text.take(350))
                 }
-                .addOnFailureListener { say("Image OCR nahi ho paaya. Dusri clear image try kijiye.") }
+            }, { say("Image OCR nahi ho paaya. Dusri clear image try kijiye.") })
         } catch (_: Exception) {
             say("Image open nahi ho paayi. Gallery se JPG ya PNG choose kijiye.")
         }
