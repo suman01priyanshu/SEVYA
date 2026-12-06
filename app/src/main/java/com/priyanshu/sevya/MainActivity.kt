@@ -26,6 +26,8 @@ import java.text.SimpleDateFormat
 import org.json.JSONObject
 import java.util.*
 import com.priyanshu.sevya.agent.AiBrain
+import com.priyanshu.sevya.agent.AgentPlanner
+import com.priyanshu.sevya.agent.AgentActionExecutor
 import com.priyanshu.sevya.agent.Action
 import com.priyanshu.sevya.accessibility.SevyaAccessibilityService
 import com.priyanshu.sevya.intelligence.InstalledAppCatalog
@@ -40,6 +42,7 @@ class MainActivity : Activity() {
     private lateinit var tts: TextToSpeech
     private lateinit var aiBrain: AiBrain
     private lateinit var appCatalog: InstalledAppCatalog
+    private lateinit var agentPlanner: AgentPlanner
     private val taskRouter = TaskRouter()
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -63,6 +66,7 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         aiBrain = AiBrain(this)
         appCatalog = InstalledAppCatalog(this)
+        agentPlanner = AgentPlanner(aiBrain)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 40, 40, 40) }
         fun text(t: String, size: Float, color: String) = TextView(this).apply {
             text = t; textSize = size; gravity = Gravity.CENTER; setTextColor(Color.parseColor(color)); setPadding(0, 12, 0, 12)
@@ -238,6 +242,11 @@ class MainActivity : Activity() {
             if (low in listOf("haan", "han", "ha", "haa", "yes", "haan karo", "yes karo")) action() else say("Theek hai, cancel kar diya.")
             return
         }
+        if (low.startsWith("task:") || low.startsWith("do task ") || low.startsWith("perform task ")) {
+            val requestText = if (low.startsWith("task:")) t.substringAfter(":") else t.substringAfter(" ").substringAfter(" ")
+            requestAgentPlan(requestText.trim())
+            return
+        }
         val messageMatch = Regex("^(.+?) ko (?:sms|message|msg) (?:bhejo|likho|karo)(?: ki)? ?(.*)$", RegexOption.IGNORE_CASE).find(t)
         val callMatch = Regex("^(.+?) ko (?:call|phone)(?: karo| lagao| lagaon)?$").find(low) ?: Regex("^call (.+)$").find(low)
         if (dispatchAgentCommand(t)) return
@@ -262,6 +271,41 @@ class MainActivity : Activity() {
 
 
     /** Runs deterministic user-spoken commands; arbitrary LLM plans are not auto-executed. */
+    private fun requestAgentPlan(task: String) {
+        if (task.isBlank()) { say("Task ko thoda clearly bataiye."); return }
+        if (!aiBrain.isConfigured()) { say("Pehle AI Brain Setup mein Gemini API key add kijiye."); return }
+        val mine = ++request
+        handler.removeCallbacks(listenTask)
+        recognizer?.cancel()
+        status.text = "PLANNING"
+        Thread {
+            try {
+                val plan = agentPlanner.plan(task)
+                handler.post { if (mine == request) confirmAgentPlan(plan.actions) }
+            } catch (e: Exception) {
+                handler.post { if (mine == request) say("Safe task plan nahi ban paaya: " + (e.message ?: "try again")) }
+            }
+        }.start()
+    }
+
+    private fun confirmAgentPlan(actions: List<Action>) {
+        val lines = actions.mapIndexed { index, action ->
+            val detail = action.label ?: action.text ?: action.direction ?: action.packageName ?: ""
+            (index + 1).toString() + ". " + action.action + if (detail.isBlank()) "" else " — " + detail
+        }
+        AlertDialog.Builder(this)
+            .setTitle("SÉVYA action plan")
+            .setMessage(lines.joinToString("\n") + "\n\nOnly continue if these actions look correct.")
+            .setNegativeButton("Cancel") { _, _ -> say("Task cancel kar diya.") }
+            .setPositiveButton("Approve & run") { _, _ ->
+                status.text = "EXECUTING"
+                Thread {
+                    val result = AgentActionExecutor { SevyaAccessibilityService.current() }.execute(actions)
+                    handler.post { say(result) }
+                }.start()
+            }.show()
+    }
+
     private fun dispatchAgentCommand(input: String): Boolean {
         val routed = taskRouter.route(input)
         when (routed.kind) {
