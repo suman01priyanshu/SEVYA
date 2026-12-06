@@ -66,8 +66,11 @@ class SevyaAccessibilityService : AccessibilityService() {
         }
         takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
             override fun onSuccess(result: ScreenshotResult) {
+                // Copy the hardware screenshot into owned ARGB pixels before
+                // closing the HardwareBuffer; ML Kit needs a stable image source.
                 val bitmap = try {
                     Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
+                        ?.copy(Bitmap.Config.ARGB_8888, false)
                 } catch (_: Exception) { null }
                 result.hardwareBuffer.close()
                 if (bitmap == null) {
