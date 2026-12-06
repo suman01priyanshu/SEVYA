@@ -98,6 +98,7 @@ jobs:
 
       - name: Collect emulator diagnostics
         if: always()
+        timeout-minutes: 1
         run: |
-          adb devices -l || true
-          adb logcat -d -t 250 -s AndroidRuntime:E || true
+          timeout 8s adb devices -l || true
+          timeout 8s adb logcat -d -t 250 -s AndroidRuntime:E || true
