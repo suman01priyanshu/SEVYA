@@ -264,7 +264,7 @@ class MainActivity : Activity() {
         val modelInput = EditText(this).apply {
             setText(aiBrain.model())
             hint = "Gemini model"
-            singleLine = true
+            setSingleLine(true)
         }
         panel.addView(TextView(this).apply { text = "Gemini API key (encrypted on this phone)" })
         panel.addView(keyInput)
