@@ -534,7 +534,11 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(10), dp(8), dp(10), dp(8))
-                background = rounded(Color.parseColor("#0A1928"), Color.parseColor("#285D83"), 18)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(18).toFloat()
+                    setColor(Color.parseColor("#0A1928"))
+                    setStroke(dp(1), Color.parseColor("#285D83"))
+                }
             }
             val chatAvatar = ImageView(this@MainActivity).apply {
                 setImageResource(R.drawable.sevya_avatar)
@@ -546,8 +550,17 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(12), 0, 0, 0)
             }
-            identityText.addView(label("SÉVYA", 19f, Color.parseColor("#55E7FF"), true))
-            identityText.addView(label("Online · Your AI companion", 11f, Color.parseColor("#B8D5E7")))
+            identityText.addView(TextView(this@MainActivity).apply {
+                text = "SÉVYA"
+                textSize = 19f
+                setTextColor(Color.parseColor("#55E7FF"))
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            identityText.addView(TextView(this@MainActivity).apply {
+                text = "Online · Your AI companion"
+                textSize = 11f
+                setTextColor(Color.parseColor("#B8D5E7"))
+            })
             identity.addView(identityText)
             addView(identity, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
             val transcript = TextView(this@MainActivity).apply {
