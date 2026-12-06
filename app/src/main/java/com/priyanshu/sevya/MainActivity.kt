@@ -228,6 +228,22 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3) })
         root.addView(quickActions)
 
+        // Second row completes the eight-tile quick-action grid.
+        val quickActionsSecond = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(7))
+        }
+        quickActionsSecond.addView(actionButton("Apps") { showInstalledApps() },
+            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(3) })
+        quickActionsSecond.addView(actionButton("Call") { showCallDialog() },
+            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
+        quickActionsSecond.addView(actionButton("SMS") { showSmsDialog() },
+            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
+        quickActionsSecond.addView(actionButton("Tools") { showToolsMenu() },
+            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3) })
+        root.addView(quickActionsSecond)
+
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -278,6 +294,64 @@ class MainActivity : Activity() {
         val filter = IntentFilter("com.priyanshu.sevya.SMS_SENT")
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(smsResult, filter, Context.RECEIVER_NOT_EXPORTED)
         else registerReceiver(smsResult, filter)
+    }
+
+    private fun showInstalledApps() {
+        val apps = appCatalog.listLaunchableApps()
+        if (apps.isEmpty()) { say("Installed apps ki list nahi mil paayi."); return }
+        AlertDialog.Builder(this).setTitle("Open an app")
+            .setItems(apps.map { it.label }.toTypedArray()) { _, which ->
+                val selected = apps[which]
+                val launch = packageManager.getLaunchIntentForPackage(selected.packageName)
+                if (launch == null) say(selected.label + " open nahi ho paaya.")
+                else startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun showCallDialog() {
+        val field = EditText(this).apply { hint = "Contact name"; setSingleLine(true) }
+        AlertDialog.Builder(this).setTitle("Call a contact")
+            .setMessage("Contact ka naam likhiye. Call se pehle SÉVYA confirmation maangegi.")
+            .setView(field).setNegativeButton("Cancel", null)
+            .setPositiveButton("Continue") { _, _ ->
+                val name = field.text.toString().trim()
+                if (name.isNotBlank()) handle("call $name") else say("Contact ka naam likhiye.")
+            }.show()
+    }
+
+    private fun showSmsDialog() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(28, 8, 28, 0)
+        }
+        val contactField = EditText(this).apply { hint = "Contact name"; setSingleLine(true) }
+        val messageField = EditText(this).apply { hint = "Message"; minLines = 2; maxLines = 4 }
+        panel.addView(contactField)
+        panel.addView(messageField)
+        AlertDialog.Builder(this).setTitle("Send an SMS")
+            .setMessage("SMS bhejne se pehle SÉVYA recipient aur message confirm karegi.")
+            .setView(panel).setNegativeButton("Cancel", null)
+            .setPositiveButton("Continue") { _, _ ->
+                val name = contactField.text.toString().trim()
+                val body = messageField.text.toString().trim()
+                if (name.isNotBlank() && body.isNotBlank()) handle(name + " ko sms bhejo ki " + body)
+                else say("Contact aur message dono likhiye.")
+            }.show()
+    }
+
+    private fun showToolsMenu() {
+        val tools = arrayOf("Read an image", "Read PDF / document", "Read current screen", "Check weather", "Battery status", "Current time")
+        AlertDialog.Builder(this).setTitle("SÉVYA tools")
+            .setItems(tools) { _, which ->
+                when (which) {
+                    0 -> openImageForOcr()
+                    1 -> openDocumentForReading()
+                    2 -> readScreenOcr()
+                    3 -> showWeatherCityDialog()
+                    4 -> say("Battery " + getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) + " percent hai.")
+                    5 -> say("Abhi " + SimpleDateFormat("h:mm:ss a", Locale.US).format(Date()) + " hua hai.")
+                }
+            }.setNegativeButton("Close", null).show()
     }
 
     private fun showWeatherCityDialog() {
