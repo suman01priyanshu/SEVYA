@@ -429,7 +429,10 @@ class MainActivity : Activity() {
         status.text = "PLANNING"
         Thread {
             try {
-                val screenContext = SevyaAccessibilityService.current()?.readVisibleText()
+                val explicitlyAskedForScreen = task.contains("screen", true) ||
+                    task.contains("screenshot", true) || task.contains("current display", true) ||
+                    task.contains("is page par", true) || task.contains("ye page", true)
+                val screenContext = if (explicitlyAskedForScreen) SevyaAccessibilityService.current()?.readVisibleText() else null
                 val plan = agentPlanner.plan(task, screenContext)
                 handler.post { if (mine == request) confirmAgentPlan(plan.actions) }
             } catch (e: Exception) {
