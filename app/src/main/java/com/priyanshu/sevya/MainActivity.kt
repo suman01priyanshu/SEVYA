@@ -3,10 +3,12 @@ package com.priyanshu.sevya
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.app.PendingIntent
 import android.content.*
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.*
 import android.provider.ContactsContract.CommonDataKinds.Phone
@@ -323,14 +325,10 @@ class MainActivity : Activity() {
                 })
         }
         navItem("Home") { conversationScroll.smoothScrollTo(0, 0) }
-        navItem("Chat") {
-            commandInput.requestFocus()
-            (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
-                .showSoftInput(commandInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-        }
+        navItem("Chat") { showChatScreen() }
         navItem("SÉVYA") { if (active) stop() else start() }
-        navItem("Tools") { showToolsMenu() }
-        navItem("Settings") { showSettingsMenu() }
+        navItem("Tools") { showToolsScreen() }
+        navItem("Settings") { showSettingsScreen() }
         root.addView(bottomNav, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
 
         setContentView(root)
