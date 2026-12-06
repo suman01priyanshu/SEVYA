@@ -271,7 +271,31 @@ class MainActivity : Activity() {
             }
         }
         composer.addView(sendButton, LinearLayout.LayoutParams(dp(66), dp(44)).apply { marginStart = dp(5) })
-        root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
+        root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
+
+        // Persistent five-destination navigation for the phone layout.
+        val bottomNav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(5), 0, dp(2))
+            background = rounded(Color.parseColor("#081523"), Color.parseColor("#1D394E"), 16)
+        }
+        fun navItem(caption: String, onTap: () -> Unit) {
+            bottomNav.addView(actionButton(caption, caption == "SÉVYA", onTap),
+                LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                    marginStart = dp(2); marginEnd = dp(2)
+                })
+        }
+        navItem("Home") { conversationScroll.smoothScrollTo(0, 0) }
+        navItem("Chat") {
+            commandInput.requestFocus()
+            (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                .showSoftInput(commandInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
+        navItem("SÉVYA") { if (active) stop() else start() }
+        navItem("Tools") { showToolsMenu() }
+        navItem("Settings") { showSettingsMenu() }
+        root.addView(bottomNav, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
 
         setContentView(root)
         val savedLog = getSharedPreferences("sevya_chat", MODE_PRIVATE).getString("log", "") ?: ""
