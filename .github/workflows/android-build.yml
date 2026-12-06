@@ -9,7 +9,7 @@ on:
       - sevya-jarvis-foundation
 
 concurrency:
-  group: sevya-android-${{ github.ref }}
+  group: sevya-android-validation-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -62,6 +62,8 @@ jobs:
           emulator-boot-timeout: 900
           disable-animations: false
           script: |
+            # Capture emulator diagnostics before the emulator action shuts it down.
+            trap 'echo "--- Emulator diagnostics ---"; adb devices -l || true; adb logcat -d -t 250 -s AndroidRuntime:E || true' EXIT
             adb wait-for-device
             booted=0
             for attempt in $(seq 1 36); do
@@ -96,9 +98,3 @@ jobs:
             fi
             echo "SEVYA installed, launched, and remained running without a fatal Android runtime exception."
 
-      - name: Collect emulator diagnostics
-        if: always()
-        timeout-minutes: 1
-        run: |
-          timeout 8s adb devices -l || true
-          timeout 8s adb logcat -d -t 250 -s AndroidRuntime:E || true
