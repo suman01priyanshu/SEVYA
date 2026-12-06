@@ -358,7 +358,8 @@ class MainActivity : Activity() {
         status.text = "PLANNING"
         Thread {
             try {
-                val plan = agentPlanner.plan(task)
+                val screenContext = SevyaAccessibilityService.current()?.readVisibleText()
+                val plan = agentPlanner.plan(task, screenContext)
                 handler.post { if (mine == request) confirmAgentPlan(plan.actions) }
             } catch (e: Exception) {
                 handler.post { if (mine == request) say("Safe task plan nahi ban paaya: " + (e.message ?: "try again")) }
