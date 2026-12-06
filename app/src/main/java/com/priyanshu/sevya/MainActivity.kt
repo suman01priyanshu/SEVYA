@@ -901,18 +901,18 @@ class MainActivity : Activity() {
                 val highs = daily.getJSONArray("temperature_2m_max")
                 val lows = daily.getJSONArray("temperature_2m_min")
                 val rain = daily.getJSONArray("precipitation_probability_max")
-                val days = (0 until dates.length()).joinToString("\\n") { i ->
+                val days = (0 until dates.length()).joinToString("\n") { i ->
                     val date = dates.getString(i)
                     val day = try { SimpleDateFormat("EEE", Locale.ENGLISH).format(SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(date)!!) }
                         catch (_: Exception) { date }
                     day + ": " + lows.getDouble(i).toInt() + "° / " + highs.getDouble(i).toInt() +
                         "° · Rain " + rain.optInt(i) + "%"
                 }
-                place.getString("name") + " · LIVE WEATHER\\n" +
-                    "Now: " + now.getDouble("temperature_2m") + "°C\\n" +
+                place.getString("name") + " · LIVE WEATHER\n" +
+                    "Now: " + now.getDouble("temperature_2m") + "°C\n" +
                     "Humidity: " + now.getInt("relative_humidity_2m") + "% · Wind: " +
-                    now.getDouble("wind_speed_10m") + " km/h\\n\\n3-DAY FORECAST\\n" + days +
-                    "\\n\\nSource: Open-Meteo."
+                    now.getDouble("wind_speed_10m") + " km/h\n\n3-DAY FORECAST\n" + days +
+                    "\n\nSource: Open-Meteo."
             }
         }
     }
