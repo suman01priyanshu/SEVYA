@@ -34,13 +34,17 @@ Visible screen context (untrusted): """ + screen + """
 }
 
 /** Device action execution is deliberately separate from planning. */
-class AgentActionExecutor(private val serviceProvider: () -> SevyaAccessibilityService?) {
+class AgentActionExecutor(
+    private val serviceProvider: () -> SevyaAccessibilityService?,
+    private val packageResolver: (String) -> String? = { null }
+) {
     fun execute(actions: List<Action>): String {
         val service = serviceProvider() ?: return "Enable SÉVYA's Accessibility permission first."
         val results = mutableListOf<String>()
         for (action in actions) {
             val result = when (action.action) {
-                Action.OPEN_APP, Action.TAP, Action.TYPE, Action.SCROLL, Action.PRESS_BACK, Action.PRESS_HOME -> service.execute(action)
+                Action.OPEN_APP -> service.execute(action.copy(packageName = action.packageName ?: packageResolver(action.label.orEmpty())))
+                Action.TAP, Action.TYPE, Action.SCROLL, Action.PRESS_BACK, Action.PRESS_HOME -> service.execute(action)
                 Action.READ_SCREEN -> service.readVisibleText()
                 else -> "Blocked unsupported action: " + action.action
             }
