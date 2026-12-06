@@ -243,7 +243,7 @@ class MainActivity : Activity() {
             return
         }
         if (low.startsWith("task:") || low.startsWith("do task ") || low.startsWith("perform task ")) {
-            val requestText = if (low.startsWith("task:")) t.substringAfter(":") else t.substringAfter(" ").substringAfter(" ")
+            val requestText = when { low.startsWith("task:") -> t.substringAfter(":"); low.startsWith("do task ") -> t.removePrefix("do task "); else -> t.removePrefix("perform task ") }
             requestAgentPlan(requestText.trim())
             return
         }
@@ -300,7 +300,7 @@ class MainActivity : Activity() {
             .setPositiveButton("Approve & run") { _, _ ->
                 status.text = "EXECUTING"
                 Thread {
-                    val result = AgentActionExecutor { SevyaAccessibilityService.current() }.execute(actions)
+                    val result = AgentActionExecutor({ SevyaAccessibilityService.current() }, { appCatalog.find(it)?.packageName }).execute(actions)
                     handler.post { say(result) }
                 }.start()
             }.show()
