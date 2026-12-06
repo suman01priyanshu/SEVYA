@@ -14,6 +14,19 @@ for attempt in $(seq 1 36); do
   sleep 5
 done
 [[ "$booted" == "1" ]]
+
+# Wait until Android's package manager is responsive, not merely until boot_completed.
+package_manager_ready=0
+for attempt in $(seq 1 24); do
+  if timeout 10s adb shell cmd package list packages >/dev/null 2>&1; then
+    package_manager_ready=1
+    break
+  fi
+  echo "Waiting for package manager ($attempt/24)"
+  sleep 5
+done
+[[ "$package_manager_ready" == "1" ]]
+
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am force-stop com.priyanshu.sevya
 adb shell monkey -p com.priyanshu.sevya 1
