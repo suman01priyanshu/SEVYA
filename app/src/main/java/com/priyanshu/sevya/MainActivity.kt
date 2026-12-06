@@ -61,6 +61,7 @@ class MainActivity : Activity() {
         status = text("READY", 20f, "#35E0FF")
         button("Baat shuru karo") { start() }
         button("Stop") { stop() }
+        button("Gemini API key set karein") { configureGeminiKey() }
         button("1. Permissions do") { askPermissions() }
         button("2. Message padhne ki access do") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         val prefs = getSharedPreferences("sevya", MODE_PRIVATE)
@@ -241,8 +242,41 @@ class MainActivity : Activity() {
             low.startsWith("search ") -> wiki(low.removePrefix("search ").removeSuffix(" karo"))
             low.endsWith(" search karo") -> wiki(low.removeSuffix(" search karo"))
             low.endsWith(" kya hai") || low.endsWith(" kaun hai") -> wiki(low.removeSuffix(" kya hai").removeSuffix(" kaun hai"))
-            else -> say("Yeh abhi mujhe nahi aata. Call, SMS, search, mausam, time ya battery boliye.")
+            else -> askGemini(t)
         }
+    }
+
+
+    private fun configureGeminiKey() {
+        val field = EditText(this).apply {
+            hint = "Paste Gemini API key"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Connect Gemini AI")
+            .setMessage("API key isi phone par encrypted form mein save hogi. Key GitHub ya APK source mein nahi jayegi.")
+            .setView(field)
+            .setPositiveButton("Save securely") { _, _ ->
+                val key = field.text.toString().trim()
+                if (key.isBlank()) say("API key khaali hai.")
+                else try {
+                    GeminiClient.saveApiKey(this, key)
+                    say("Gemini connect karne ke liye key save ho gayi.")
+                } catch (e: Exception) {
+                    say("Key secure tarike se save nahi ho paayi.")
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun askGemini(prompt: String) {
+        if (!GeminiClient.hasApiKey(this)) {
+            say("Gemini AI use karne ke liye pehle Gemini API key set karein button dabaiye.")
+            return
+        }
+        online { GeminiClient.generate(this, prompt) }
     }
 
     private fun open(url: String) {
