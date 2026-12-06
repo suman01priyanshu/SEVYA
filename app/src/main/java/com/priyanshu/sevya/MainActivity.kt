@@ -42,6 +42,7 @@ class MainActivity : Activity() {
     companion object { var visible: MainActivity? = null; private const val REQUEST_OCR_IMAGE = 702; private const val REQUEST_DOCUMENT = 703 }
 
     private lateinit var status: TextView
+    private lateinit var liveStatusMonitor: LiveStatusMonitor
     private lateinit var logView: TextView
     private lateinit var tts: TextToSpeech
     private lateinit var aiBrain: AiBrain
@@ -141,6 +142,26 @@ class MainActivity : Activity() {
         header.addView(settingsTop, LinearLayout.LayoutParams(dp(46), dp(42)).apply { marginStart = dp(7) })
         root.addView(header)
 
+        // Live system strip: local date/time and measured device network throughput.
+        val liveStrip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(13), dp(10), dp(13), dp(10))
+            background = rounded(Color.parseColor("#0A1928"), strokeColor, 16)
+        }
+        val liveDate = label("", 10f, muted)
+        val liveClock = label("--:--:--", 19f, cyan, true)
+        val liveClockColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(liveDate)
+            addView(liveClock)
+        }
+        liveStrip.addView(liveClockColumn, LinearLayout.LayoutParams(0, -2, 1f))
+        val networkLabel = label("↓ --  ↑ --", 10f, Color.parseColor("#B8D5E7"), true)
+        liveStrip.addView(networkLabel)
+        root.addView(liveStrip, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        liveStatusMonitor = LiveStatusMonitor(liveDate, liveClock, networkLabel)
+
         // Holographic identity card.
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -198,11 +219,13 @@ class MainActivity : Activity() {
             setPadding(0, dp(8), 0, dp(8))
         }
         quickActions.addView(actionButton("Image") { openImageForOcr() },
-            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(5) })
+            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(3) })
         quickActions.addView(actionButton("PDF / File") { openDocumentForReading() },
-            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(5); marginEnd = dp(5) })
+            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
         quickActions.addView(actionButton("Screen") { readScreenOcr() },
-            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(5) })
+            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
+        quickActions.addView(actionButton("Weather") { showWeatherCityDialog() },
+            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3) })
         root.addView(quickActions)
 
         val composer = LinearLayout(this).apply {
@@ -257,6 +280,23 @@ class MainActivity : Activity() {
         else registerReceiver(smsResult, filter)
     }
 
+    private fun showWeatherCityDialog() {
+        val cityInput = EditText(this).apply {
+            hint = "Enter city, e.g. Ludhiana"
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Live weather")
+            .setMessage("Weather data is fetched online from Open-Meteo. Enter a city to look it up.")
+            .setView(cityInput)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Check") { _, _ ->
+                val city = cityInput.text.toString().trim()
+                if (city.isNotBlank()) weather("weather $city")
+                else say("Weather ke liye city ka naam dijiye.")
+            }.show()
+    }
+
     private fun showSettingsMenu() {
         val items = arrayOf(
             "Connect AI Brain · Gemini",
@@ -290,7 +330,7 @@ class MainActivity : Activity() {
             .setNegativeButton("Close", null)
             .show()
     }
-    override fun onResume() { super.onResume(); visible = this }
+    override fun onResume() { super.onResume(); visible = this; if (::liveStatusMonitor.isInitialized) liveStatusMonitor.start() }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -384,7 +424,7 @@ class MainActivity : Activity() {
             }.setNegativeButton("Cancel", null).show()
     }
 
-    override fun onPause() { visible = null; stop(); super.onPause() }
+    override fun onPause() { visible = null; stop(); if (::liveStatusMonitor.isInitialized) liveStatusMonitor.stop(); super.onPause() }
     override fun onDestroy() {
         unregisterReceiver(smsResult); recognizer?.destroy(); tts.shutdown(); super.onDestroy()
     }
