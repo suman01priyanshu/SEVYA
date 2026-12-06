@@ -77,13 +77,14 @@ class AiBrain(private val context: Context) {
             .put("generationConfig", JSONObject().put("temperature", 0.7).put("maxOutputTokens", 900))
 
         val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" +
-            model() + ":generateContent?key=" + apiKey
+            model() + ":generateContent
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 15000
             readTimeout = 30000
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("x-goog-api-key", apiKey)
         }
 
         try {
