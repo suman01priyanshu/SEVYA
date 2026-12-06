@@ -66,6 +66,7 @@ class MainActivity : Activity() {
         button("Baat shuru karo") { start() }
         button("Stop") { stop() }
         button("AI Brain Setup") { showAiSetup() }
+        button("Enable Jarvis device control") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         button("1. Permissions do") { askPermissions() }
         button("2. Message padhne ki access do") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         val prefs = getSharedPreferences("sevya", MODE_PRIVATE)
