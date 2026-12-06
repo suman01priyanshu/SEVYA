@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sevya_accessibility_description">Allows SÉVYA to read visible screen text and perform basic navigation actions only when you explicitly enable this service. Sensitive actions such as sending messages or making purchases are not automated.</string>
+</resources>
