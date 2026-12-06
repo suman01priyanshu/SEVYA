@@ -596,7 +596,9 @@ class MainActivity : Activity() {
                     val entered = keyInput.text.toString().trim()
                     if (entered.isNotEmpty()) aiBrain.saveApiKey(entered)
                     aiBrain.saveModel(modelInput.text.toString())
-                    say(if (aiBrain.isConfigured()) "AI setup save ho gaya. Ab mujhse kuch bhi poochhiye." else "Gemini API key add kijiye.")
+                    if (aiBrain.isConfigured()) {
+                        online { aiBrain.ask("Connection test: reply briefly in Hinglish that SÉVYA is connected and ready.") }
+                    } else say("Gemini API key add kijiye.")
                 } catch (e: Exception) {
                     say("AI setup save nahi hua. Model name aur key check kijiye.")
                 }
