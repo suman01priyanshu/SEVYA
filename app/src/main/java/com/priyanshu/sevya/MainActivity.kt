@@ -47,6 +47,7 @@ class MainActivity : Activity() {
     private lateinit var dashboardWeatherTitle: TextView
     private lateinit var dashboardWeatherDetails: TextView
     private lateinit var recentActivityView: TextView
+    private var chatTranscriptView: TextView? = null
     private lateinit var liveStatusMonitor: LiveStatusMonitor
     private lateinit var logView: TextView
     private lateinit var tts: TextToSpeech
@@ -406,6 +407,7 @@ class MainActivity : Activity() {
         scroll.addView(body)
         shell.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         dialog.setContentView(shell)
+        dialog.setOnDismissListener { chatTranscriptView = null }
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.parseColor("#050B18")))
         dialog.show()
         dialog.window?.setLayout(-1, -1)
@@ -489,6 +491,7 @@ class MainActivity : Activity() {
                     setStroke(dp(1), Color.parseColor("#203D52"))
                 }
             }
+            chatTranscriptView = transcript
             addView(transcript, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
             val input = EditText(this@MainActivity).apply {
                 hint = "Message SÉVYA…"
@@ -632,7 +635,7 @@ class MainActivity : Activity() {
             .setNegativeButton("Close", null)
             .show()
     }
-    override fun onResume() { super.onResume(); visible = this; if (::liveStatusMonitor.isInitialized) liveStatusMonitor.start() }
+    override fun onResume() { super.onResume(); visible = this; if (::liveStatusMonitor.isInitialized) liveStatusMonitor.start(); if (::dashboardWeatherTitle.isInitialized) refreshDashboardWeather() }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -739,6 +742,7 @@ class MainActivity : Activity() {
         val updated = (t + "\n\n" + logView.text).take(3000)
         logView.text = updated
         getSharedPreferences("sevya_chat", MODE_PRIVATE).edit().putString("log", updated).apply()
+        chatTranscriptView?.text = updated
         val activityPrefs = getSharedPreferences("sevya_activity", MODE_PRIVATE)
         val stamp = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date())
         val entry = stamp + " · " + t.replace(Regex("\\s+"), " ").take(100)
