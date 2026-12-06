@@ -51,3 +51,8 @@ The current main branch is a small native Kotlin Activity app. It has basic spee
 ## Decision
 
 Use Open Jarvis as the primary architecture/code reference, not as an unreviewed blind copy. Adapt modules incrementally and keep SÉVYA's existing project identity. No third-party code is considered integrated merely because this research document exists.
+
+
+## Hindi OCR implementation update (2026-12-06)
+
+The Android app now bundles both ML Kit Latin and Devanagari text-recognition models. Gallery-image OCR and explicitly requested screen-capture OCR run both recognizers and keep whichever results succeed, allowing mixed Hindi/English text extraction. This remains subject to device/emulator verification; OCR accuracy depends on image quality and script layout.
