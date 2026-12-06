@@ -4,6 +4,12 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
 import android.os.Bundle
+import android.graphics.Bitmap
+import android.os.Build
+import android.view.Display
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.priyanshu.sevya.agent.Action
@@ -50,6 +56,38 @@ class SevyaAccessibilityService : AccessibilityService() {
             collectText(child, out, depth + 1)
             child.recycle()
         }
+    }
+
+
+    /** Takes a one-shot user-requested screenshot and runs on-device ML Kit OCR. */
+    fun captureScreenText(onResult: (String) -> Unit) {
+        if (Build.VERSION.SDK_INT < 30) {
+            onResult("Screen OCR requires Android 11 or newer. Use Accessibility screen reading instead.")
+            return
+        }
+        takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+            override fun onSuccess(result: ScreenshotResult) {
+                val bitmap = try {
+                    Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
+                } catch (_: Exception) { null }
+                result.hardwareBuffer.close()
+                if (bitmap == null) {
+                    onResult("Screenshot image could not be prepared.")
+                    return
+                }
+                TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                    .process(InputImage.fromBitmap(bitmap, 0))
+                    .addOnSuccessListener { text ->
+                        onResult(text.text.trim().ifBlank { "No readable text found on this screen." }.take(6000))
+                    }
+                    .addOnFailureListener { onResult("Screen OCR failed. Try again.") }
+                    .addOnCompleteListener { bitmap.recycle() }
+            }
+
+            override fun onFailure(errorCode: Int) {
+                onResult("Screen capture was denied or unavailable (code $errorCode).")
+            }
+        })
     }
 
     fun execute(action: Action): String {
