@@ -763,9 +763,9 @@ class MainActivity : Activity() {
             .setMessage(history)
             .setPositiveButton("Close", null)
             .setNeutralButton("Clear history") { _, _ ->
+                say("Recent activity clear kar di.")
                 getSharedPreferences("sevya_activity", MODE_PRIVATE).edit().clear().apply()
                 if (::recentActivityView.isInitialized) recentActivityView.text = "No recent activity yet."
-                say("Recent activity clear kar di.")
             }.show()
     }
 
