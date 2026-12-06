@@ -23,7 +23,7 @@ object GeminiClient {
     private const val CIPHER_TEXT = "api_key_ciphertext"
     private const val IV = "api_key_iv"
     private const val KEY_ALIAS = "sevya_gemini_aes_key"
-    private const val MODEL = "gemini-2.5-flash"
+    private const val MODEL = "gemini-3.5-flash-lite"
 
     fun hasApiKey(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).contains(CIPHER_TEXT)
