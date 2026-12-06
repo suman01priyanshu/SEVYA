@@ -200,7 +200,7 @@ class MainActivity : Activity() {
         quickActions.addView(actionButton("Image") { openImageForOcr() },
             LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(5) })
         quickActions.addView(actionButton("PDF / File") { openDocumentForReading() },
-            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginHorizontal = dp(5) })
+            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(5); marginEnd = dp(5) })
         quickActions.addView(actionButton("Screen") { readScreenOcr() },
             LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(5) })
         root.addView(quickActions)
