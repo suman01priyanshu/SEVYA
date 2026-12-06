@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="surface">#101B35</color>
+    <color name="sevya_icon_background">#050B18</color>
 </resources>
