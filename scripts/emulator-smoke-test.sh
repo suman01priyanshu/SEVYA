@@ -8,12 +8,18 @@ run_adb() {
   timeout --signal=TERM --kill-after=5s "${limit}s" "${ADB[@]}" "$@"
 }
 
+mkdir -p screenshots
 diagnostics() {
-  echo "--- Emulator diagnostics (bounded) ---"
-  timeout 15s adb devices -l || true
-  timeout 20s "${ADB[@]}" shell getprop sys.boot_completed || true
-  timeout 20s "${ADB[@]}" shell service check package || true
-  timeout 20s "${ADB[@]}" logcat -d -t 250 -s AndroidRuntime:E || true
+  {
+    echo "--- Emulator diagnostics (bounded) ---"
+    date
+    timeout 15s adb devices -l || true
+    timeout 20s "${ADB[@]}" shell getprop sys.boot_completed || true
+    timeout 20s "${ADB[@]}" shell service check package || true
+    timeout 20s "${ADB[@]}" logcat -d -t 250 -s AndroidRuntime:E || true
+    echo "--- App log (last 150 lines mentioning sevya) ---"
+    timeout 30s "${ADB[@]}" logcat -d -t 2000 | grep -i -E "sevya|AndroidRuntime|FATAL" | tail -150 || true
+  } 2>&1 | tee screenshots/diagnostics.txt
 }
 trap diagnostics EXIT
 
@@ -48,8 +54,10 @@ done
 [[ "$package_manager_ready" == "1" ]] || { echo "Package manager did not respond."; exit 1; }
 
 echo "Installing SEVYA APK..."
-run_adb 180 install -r app/build/outputs/apk/debug/app-debug.apk
+date
+run_adb 420 install -r app/build/outputs/apk/debug/app-debug.apk
 
+date
 echo "Launching SEVYA..."
 run_adb 30 shell am force-stop com.priyanshu.sevya
 run_adb 30 shell monkey -p com.priyanshu.sevya 1
@@ -73,7 +81,6 @@ if run_adb 20 logcat -d -s AndroidRuntime:E | grep -q "FATAL EXCEPTION"; then
 fi
 
 # Screenshots of the Home and Chat screens (demo conversation) so the layout can be reviewed from CI.
-mkdir -p screenshots
 echo "Capturing UI screenshots..."
 run_adb 30 shell am start -n com.priyanshu.sevya/.MainActivity --es sevya_demo 1 --es sevya_screen home >/dev/null || true
 sleep 8
