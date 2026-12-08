@@ -8,6 +8,7 @@ on:
     branches:
       - main
       - sevya-jarvis-foundation
+      - 'step*'
 
 concurrency:
   group: sevya-android-validation-${{ github.ref }}
