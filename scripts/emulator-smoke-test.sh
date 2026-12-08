@@ -72,4 +72,19 @@ if run_adb 20 logcat -d -s AndroidRuntime:E | grep -q "FATAL EXCEPTION"; then
   exit 1
 fi
 
+# Screenshots of the Home and Chat screens (demo conversation) so the layout can be reviewed from CI.
+mkdir -p screenshots
+echo "Capturing UI screenshots..."
+run_adb 30 shell am start -n com.priyanshu.sevya/.MainActivity --es sevya_demo 1 --es sevya_screen home >/dev/null || true
+sleep 8
+run_adb 30 exec-out screencap -p > screenshots/home.png || true
+run_adb 30 shell am start -n com.priyanshu.sevya/.MainActivity --es sevya_demo 1 --es sevya_screen chat >/dev/null || true
+sleep 6
+run_adb 30 exec-out screencap -p > screenshots/chat.png || true
+run_adb 20 shell wm size || true
+if run_adb 20 logcat -d -s AndroidRuntime:E | grep -q "FATAL EXCEPTION"; then
+  run_adb 20 logcat -d -s AndroidRuntime:E
+  exit 1
+fi
+
 echo "PASS: SEVYA installed, launched, and remained running without a fatal Android runtime exception."

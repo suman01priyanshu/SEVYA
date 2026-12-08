@@ -1,17 +1,20 @@
 package com.priyanshu.sevya
 
 import android.Manifest
-import android.app.Activity
+import android.app.TimePickerDialog
 import android.app.AlertDialog
 import android.app.Dialog
 import android.app.PendingIntent
 import android.content.*
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.*
 import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.provider.AlarmClock
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -39,17 +42,37 @@ import com.priyanshu.sevya.intelligence.InstalledAppCatalog
 import com.priyanshu.sevya.intelligence.TaskKind
 import com.priyanshu.sevya.intelligence.TaskRouter
 import com.priyanshu.sevya.documents.DocumentReader
+import com.priyanshu.sevya.agent.SensitiveActions
+import com.priyanshu.sevya.ui.ChatLog
+import com.priyanshu.sevya.ui.ChatMessage
+import com.priyanshu.sevya.ui.DemoData
+import com.priyanshu.sevya.ui.RecentActivity
+import com.priyanshu.sevya.ui.RecentItem
+import com.priyanshu.sevya.ui.Screen
+import com.priyanshu.sevya.ui.SevyaApp
+import com.priyanshu.sevya.ui.UiActions
+import com.priyanshu.sevya.ui.UiState
+import com.priyanshu.sevya.ui.WeatherParser
+import com.priyanshu.sevya.ui.WeatherUi
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 
-class MainActivity : Activity() {
-    companion object { var visible: MainActivity? = null; private const val REQUEST_OCR_IMAGE = 702; private const val REQUEST_DOCUMENT = 703 }
+class MainActivity : ComponentActivity() {
+    companion object {
+        var visible: MainActivity? = null
+        private const val REQUEST_OCR_IMAGE = 702
+        private const val REQUEST_DOCUMENT = 703
+        private const val MAX_MESSAGES = 120
+    }
 
-    private lateinit var status: TextView
-    private lateinit var dashboardWeatherTitle: TextView
-    private lateinit var dashboardWeatherDetails: TextView
-    private lateinit var recentActivityView: TextView
-    private var chatTranscriptView: TextView? = null
-    private lateinit var liveStatusMonitor: LiveStatusMonitor
-    private lateinit var logView: TextView
+    /** The text shown in the status pill; the screens read it from [UiState]. */
+    private var status: String
+        get() = UiState.status.value
+        set(value) { UiState.status.value = value }
+    private val liveStatusMonitor = LiveStatusMonitor()
+    private var demoMode = false
     private lateinit var tts: TextToSpeech
     private lateinit var aiBrain: AiBrain
     private lateinit var appCatalog: InstalledAppCatalog
@@ -60,6 +83,7 @@ class MainActivity : Activity() {
     private val listenTask = Runnable { listenNow() }
     private var ttsReady = false
     private var active = false
+        set(value) { field = value; UiState.voiceOn.value = value }
     private var speaking = false
     private var errors = 0
     private var request = 0
@@ -74,266 +98,41 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+        )
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         aiBrain = AiBrain(this)
         appCatalog = InstalledAppCatalog(this)
         agentPlanner = AgentPlanner(aiBrain)
+        UiState.aiReady.value = aiBrain.isConfigured()
+        UiState.muted.value = getSharedPreferences("sevya_voice", MODE_PRIVATE).getBoolean("muted", false)
+        loadSavedConversation()
+        refreshRecent()
+        applyLaunchIntent(intent)
 
-        val density = resources.displayMetrics.density
-        fun dp(value: Int) = (value * density).toInt()
-        val cyan = Color.parseColor("#55E7FF")
-        val muted = Color.parseColor("#8CA5BC")
-        val backgroundColor = Color.parseColor("#050B18")
-        val cardColor = Color.parseColor("#0D1B2B")
-        val strokeColor = Color.parseColor("#203D52")
-
-        fun rounded(color: Int, stroke: Int = 0, radius: Int = 18) =
-            android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(radius).toFloat()
-                setColor(color)
-                if (stroke != 0) setStroke(dp(1), stroke)
-            }
-
-        fun label(value: String, size: Float, color: Int, bold: Boolean = false) =
-            TextView(this).apply {
-                text = value
-                textSize = size
-                setTextColor(color)
-                if (bold) setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-            }
-
-        fun actionButton(value: String, primary: Boolean = false, action: () -> Unit) =
-            Button(this).apply {
-                text = value
-                isAllCaps = false
-                textSize = 12f
-                minHeight = 0
-                minimumHeight = 0
-                setPadding(dp(12), dp(3), dp(12), dp(3))
-                setTextColor(if (primary) Color.parseColor("#03111D") else cyan)
-                background = rounded(if (primary) cyan else Color.parseColor("#122538"),
-                    if (primary) 0 else Color.parseColor("#31556C"), 14)
-                setOnClickListener { action() }
-            }
-
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(10), dp(16), dp(8))
-            background = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.parseColor("#050B18"), Color.parseColor("#091A2A"), backgroundColor)
-            )
-            fitsSystemWindows = true
-        }
-
-        // Compact brand header keeps the assistant identity visible without pushing chat below the fold.
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(5), dp(4), dp(10))
-        }
-        val brandColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        brandColumn.addView(label("SÉVYA", 25f, cyan, true))
-        brandColumn.addView(label("PRIYANSHU'S ASSISTANT", 9f, Color.parseColor("#D1B779")).apply {
-            letterSpacing = 0.16f
-        })
-        header.addView(brandColumn, LinearLayout.LayoutParams(0, -2, 1f))
-        status = label("● READY", 10f, cyan, true).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            background = rounded(Color.parseColor("#102B38"), Color.parseColor("#24556A"), 30)
-        }
-        header.addView(status)
-        val settingsTop = actionButton("⋮") { showSettingsMenu() }
-        header.addView(settingsTop, LinearLayout.LayoutParams(dp(46), dp(42)).apply { marginStart = dp(7) })
-        root.addView(header)
-
-        // Live system strip: local date/time and measured device network throughput.
-        val liveStrip = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(13), dp(10), dp(13), dp(10))
-            background = rounded(Color.parseColor("#0A1928"), strokeColor, 16)
-        }
-        val liveDate = label("", 10f, muted)
-        val liveClock = label("--:--:--", 19f, cyan, true)
-        val liveClockColumn = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(liveDate)
-            addView(liveClock)
-        }
-        liveStrip.addView(liveClockColumn, LinearLayout.LayoutParams(0, -2, 1f))
-        val networkLabel = label("↓ --  ↑ --", 10f, Color.parseColor("#B8D5E7"), true)
-        liveStrip.addView(networkLabel)
-        root.addView(liveStrip, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
-        liveStatusMonitor = LiveStatusMonitor(liveDate, liveClock, networkLabel)
-
-        // Compact live-weather dashboard card. City is configurable and cached locally.
-        val weatherCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(13), dp(9), dp(13), dp(9))
-            background = rounded(Color.parseColor("#0A1928"), strokeColor, 16)
-        }
-        val weatherTop = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val weatherHeading = label("LIVE WEATHER", 9f, muted, true)
-        weatherTop.addView(weatherHeading, LinearLayout.LayoutParams(0, -2, 1f))
-        weatherTop.addView(actionButton("City") { showDashboardWeatherCityDialog() })
-        weatherTop.addView(actionButton("Refresh") { refreshDashboardWeather() },
-            LinearLayout.LayoutParams(-2, dp(34)).apply { marginStart = dp(5) })
-        dashboardWeatherTitle = label("Sangrur · Loading…", 15f, cyan, true)
-        dashboardWeatherTitle.setPadding(0, dp(4), 0, dp(2))
-        dashboardWeatherDetails = label("Current temperature and forecast will appear here.", 10f, Color.parseColor("#B8D5E7"))
-        weatherCard.addView(weatherTop)
-        weatherCard.addView(dashboardWeatherTitle)
-        weatherCard.addView(dashboardWeatherDetails)
-        root.addView(weatherCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
-
-        // Holographic identity card.
-        val hero = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(7), dp(12), dp(7))
-            background = rounded(Color.parseColor("#0A1928"), strokeColor, 22)
-        }
-        val avatar = HologramAvatarView(this).apply {
-            contentDescription = "SÉVYA holographic avatar"
-        }
-        hero.addView(avatar, LinearLayout.LayoutParams(dp(116), dp(126)))
-        val heroText = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        heroText.addView(label("Your AI companion", 15f, Color.WHITE, true))
-        heroText.addView(label("I'm here. What shall we do?", 11f, muted).apply {
-            setPadding(0, dp(5), 0, dp(9))
-        })
-        heroText.addView(actionButton("Start voice", true) { start() },
-            LinearLayout.LayoutParams(-2, dp(40)))
-        hero.addView(heroText, LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
-
-        val conversationHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(2), dp(2), dp(7))
-        }
-        conversationHeader.addView(label("CONVERSATION", 10f, muted, true),
-            LinearLayout.LayoutParams(0, -2, 1f))
-        conversationHeader.addView(actionButton("History") { showRecentActivity() })
-        root.addView(conversationHeader)
-        recentActivityView = label("", 9f, Color.parseColor("#8CA5BC"))
-        val recentSaved = getSharedPreferences("sevya_activity", MODE_PRIVATE).getString("items", "") ?: ""
-        recentActivityView.text = recentSaved.lineSequence().take(2).joinToString("   •   ")
-        root.addView(recentActivityView, LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = dp(5); leftMargin = dp(2); rightMargin = dp(2)
-        })
-
-        logView = TextView(this).apply {
-            textSize = 14f
-            gravity = Gravity.START
-            setTextColor(Color.parseColor("#EAF6FF"))
-            setPadding(dp(15), dp(15), dp(15), dp(15))
-            background = rounded(cardColor, strokeColor, 18)
-            minHeight = dp(150)
-            text = "Namaste Priyanshu! Main SÉVYA hoon.\n\nAap message type kar sakte hain ya voice se baat shuru kar sakte hain."
-            setLineSpacing(dp(3).toFloat(), 1.05f)
-        }
-        val conversationScroll = ScrollView(this).apply {
-            isFillViewport = true
-            clipToPadding = false
-            setPadding(0, 0, 0, dp(4))
-            addView(logView, android.view.ViewGroup.LayoutParams(-1, -2))
-        }
-        root.addView(conversationScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-
-        // One-tap actions are visible; advanced controls stay in the settings sheet.
-        val quickActions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, dp(8))
-        }
-        quickActions.addView(actionButton("Image") { openImageForOcr() },
-            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(3) })
-        quickActions.addView(actionButton("PDF / File") { openDocumentForReading() },
-            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
-        quickActions.addView(actionButton("Screen") { readScreenOcr() },
-            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
-        quickActions.addView(actionButton("Weather") { showWeatherCityDialog() },
-            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3) })
-        root.addView(quickActions)
-
-        // Second row completes the eight-tile quick-action grid.
-        val quickActionsSecond = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(7))
-        }
-        quickActionsSecond.addView(actionButton("Apps") { showInstalledApps() },
-            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(3) })
-        quickActionsSecond.addView(actionButton("Call") { showCallDialog() },
-            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
-        quickActionsSecond.addView(actionButton("SMS") { showSmsDialog() },
-            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
-        quickActionsSecond.addView(actionButton("Tools") { showToolsMenu() },
-            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3) })
-        root.addView(quickActionsSecond)
-
-        val composer = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(7), dp(8), dp(7))
-            background = rounded(Color.parseColor("#0B1725"), Color.parseColor("#29465B"), 20)
-        }
-        val commandInput = EditText(this).apply {
-            hint = "Message SÉVYA…"
-            setHintTextColor(Color.parseColor("#71889D"))
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            maxLines = 3
-            setPadding(dp(12), dp(8), dp(8), dp(8))
-            background = null
-            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
-        }
-        composer.addView(commandInput, LinearLayout.LayoutParams(0, dp(48), 1f))
-        val micButton = actionButton("Mic") { if (active) stop() else start() }
-        composer.addView(micButton, LinearLayout.LayoutParams(dp(54), dp(44)).apply { marginStart = dp(4) })
-        val sendButton = actionButton("Send", true) {
-            val message = commandInput.text.toString().trim()
-            if (message.isNotEmpty()) {
-                commandInput.text.clear()
-                handle(message)
-            }
-        }
-        composer.addView(sendButton, LinearLayout.LayoutParams(dp(66), dp(44)).apply { marginStart = dp(5) })
-        root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
-
-        // Persistent five-destination navigation for the phone layout.
-        val bottomNav = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(5), 0, dp(2))
-            background = rounded(Color.parseColor("#081523"), Color.parseColor("#1D394E"), 16)
-        }
-        fun navItem(caption: String, onTap: () -> Unit) {
-            bottomNav.addView(actionButton(caption, caption == "SÉVYA", onTap),
-                LinearLayout.LayoutParams(0, dp(42), 1f).apply {
-                    marginStart = dp(2); marginEnd = dp(2)
-                })
-        }
-        navItem("Home") { conversationScroll.smoothScrollTo(0, 0) }
-        navItem("Chat") { showChatScreen() }
-        navItem("SÉVYA") { if (active) stop() else start() }
-        navItem("Tools") { showToolsScreen() }
-        navItem("Settings") { showSettingsScreen() }
-        root.addView(bottomNav, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
-
-        setContentView(root)
-        val savedLog = getSharedPreferences("sevya_chat", MODE_PRIVATE).getString("log", "") ?: ""
-        if (savedLog.isNotBlank()) logView.text = savedLog
-        refreshDashboardWeather()
+        val actions = UiActions(
+            toggleVoice = { if (active) stop() else start() },
+            send = { handle(it) },
+            replay = { replay(it) },
+            toggleMute = { toggleMute() },
+            attach = { showAttachMenu() },
+            openImage = { openImageForOcr() },
+            openPdf = { openDocumentForReading(pdfOnly = true) },
+            openDocument = { openDocumentForReading() },
+            readScreen = { readScreenOcr() },
+            phoneControl = { showPhoneControl() },
+            callSms = { showCallSmsMenu() },
+            reminders = { showReminderDialog() },
+            tools = { showToolsScreen() },
+            settings = { showSettingsScreen() },
+            menu = { showSettingsMenu() },
+            history = { showRecentActivity() },
+            changeCity = { showDashboardWeatherCityDialog() },
+            refreshWeather = { refreshDashboardWeather(force = true) }
+        )
+        setContent { SevyaApp(actions) }
 
         tts = TextToSpeech(this) { code ->
             ttsReady = code == TextToSpeech.SUCCESS
@@ -419,7 +218,6 @@ class MainActivity : Activity() {
         scroll.addView(body)
         shell.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         dialog.setContentView(shell)
-        dialog.setOnDismissListener { chatTranscriptView = null }
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.parseColor("#050B18")))
         dialog.show()
         dialog.window?.setLayout(-1, -1)
@@ -526,83 +324,134 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun showChatScreen() {
-        showSectionScreen("Chat with SÉVYA", "Type a command or use voice") {
-            val identity = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(10), dp(8), dp(10), dp(8))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = dp(18).toFloat()
-                    setColor(Color.parseColor("#0A1928"))
-                    setStroke(dp(1), Color.parseColor("#285D83"))
+    /** Debug helpers for checking the layout: `--es sevya_screen chat`, `--es sevya_demo 1`. */
+    private fun applyLaunchIntent(launch: Intent?) {
+        if (launch == null) return
+        when (launch.getStringExtra("sevya_screen")) {
+            "chat" -> UiState.screen.value = Screen.CHAT
+            "home" -> UiState.screen.value = Screen.HOME
+        }
+        val debuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (debuggable && launch.getStringExtra("sevya_demo") == "1") {
+            demoMode = true
+            val now = System.currentTimeMillis()
+            UiState.messages.clear()
+            UiState.messages.addAll(DemoData.messages(now))
+            UiState.weather.value = DemoData.weather(now)
+            UiState.recent.clear()
+            UiState.recent.add(RecentItem("Mass_Transfer.pdf", "Read · 2 min ago"))
+            UiState.aiReady.value = true
+        }
+    }
+
+    private fun showAttachMenu() {
+        AlertDialog.Builder(this).setTitle("Attach")
+            .setItems(arrayOf("Image (read text)", "PDF / document")) { _, which ->
+                if (which == 0) openImageForOcr() else openDocumentForReading()
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun showCallSmsMenu() {
+        AlertDialog.Builder(this).setTitle("Calls & SMS")
+            .setItems(arrayOf("Call a contact", "Send an SMS")) { _, which ->
+                if (which == 0) showCallDialog() else showSmsDialog()
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun showPhoneControl() {
+        val items = arrayOf("Open an app", "Do a task with AI…", "Scroll down", "Scroll up", "Go back", "Accessibility settings")
+        val enabled = SevyaAccessibilityService.current() != null
+        AlertDialog.Builder(this)
+            .setTitle(if (enabled) "Phone control" else "Phone control · accessibility is off")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> showInstalledApps()
+                    1 -> promptForTask()
+                    2, 3, 4 -> {
+                        val service = SevyaAccessibilityService.current()
+                        if (service == null) {
+                            say("Pehle Settings mein SÉVYA device control accessibility permission enable kijiye.")
+                        } else {
+                            confirmDirectAction(when (which) {
+                                2 -> Action(Action.SCROLL, direction = "down")
+                                3 -> Action(Action.SCROLL, direction = "up")
+                                else -> Action(Action.PRESS_BACK)
+                            }, service)
+                        }
+                    }
+                    5 -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 }
-            }
-            val chatAvatar = HologramAvatarView(this@MainActivity).apply {
-                contentDescription = "SÉVYA holographic avatar"
-            }
-            identity.addView(chatAvatar, LinearLayout.LayoutParams(dp(58), dp(58)))
-            val identityText = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), 0, 0, 0)
-            }
-            identityText.addView(TextView(this@MainActivity).apply {
-                text = "SÉVYA"
-                textSize = 19f
-                setTextColor(Color.parseColor("#55E7FF"))
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-            })
-            identityText.addView(TextView(this@MainActivity).apply {
-                text = "Online · Your AI companion"
-                textSize = 11f
-                setTextColor(Color.parseColor("#B8D5E7"))
-            })
-            identity.addView(identityText)
-            addView(identity, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
-            val transcript = TextView(this@MainActivity).apply {
-                text = logView.text
-                textSize = 14f
-                setTextColor(Color.parseColor("#EAF6FF"))
-                setPadding(dp(14), dp(14), dp(14), dp(14))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = dp(16).toFloat()
-                    setColor(Color.parseColor("#0D1B2B"))
-                    setStroke(dp(1), Color.parseColor("#203D52"))
-                }
-            }
-            chatTranscriptView = transcript
-            addView(transcript, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
-            val input = EditText(this@MainActivity).apply {
-                hint = "Message SÉVYA…"
-                setTextColor(Color.WHITE)
-                setHintTextColor(Color.parseColor("#71889D"))
-                textSize = 15f
-                minLines = 2
-                maxLines = 4
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = dp(14).toFloat()
-                    setColor(Color.parseColor("#0B1725"))
-                    setStroke(dp(1), Color.parseColor("#29465B"))
-                }
-            }
-            addView(input, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-            val actions = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            actions.addView(screenButton(if (active) "Stop voice" else "Start voice") {
-                if (active) stop() else start()
-            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(5) })
-            actions.addView(screenButton("Send") {
-                val message = input.text.toString().trim()
-                if (message.isNotEmpty()) {
-                    input.text.clear()
-                    handle(message)
-                    transcript.text = logView.text
-                }
-            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5) })
-            addView(actions)
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun promptForTask() {
+        val field = EditText(this).apply { hint = "e.g. open Settings and turn on Wi-Fi"; setSingleLine(true) }
+        AlertDialog.Builder(this).setTitle("Do a task")
+            .setMessage("SÉVYA plans the steps and asks you to approve them before running.")
+            .setView(field).setNegativeButton("Cancel", null)
+            .setPositiveButton("Plan it") { _, _ ->
+                val task = field.text.toString().trim()
+                if (task.isNotBlank()) { log("Aap: task: " + task); requestAgentPlan(task) } else say("Task likhiye.")
+            }.show()
+    }
+
+    private fun showReminderDialog() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        val minutesField = EditText(this).apply {
+            hint = "Minutes from now, e.g. 10"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setSingleLine(true)
+        }
+        val noteField = EditText(this).apply { hint = "What should I remind you about?"; setSingleLine(true) }
+        panel.addView(minutesField)
+        panel.addView(noteField)
+        AlertDialog.Builder(this).setTitle("Reminder")
+            .setMessage("Phone ke clock app mein timer ya alarm set hoga.")
+            .setView(panel)
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Pick a time") { _, _ -> pickAlarmTime(noteField.text.toString().trim()) }
+            .setPositiveButton("Set timer") { _, _ ->
+                val minutes = minutesField.text.toString().trim().toIntOrNull()
+                if (minutes == null || minutes <= 0) say("Kitne minute baad yaad dilaoon? Number likhiye.")
+                else setTimer(minutes.coerceAtMost(1440), noteField.text.toString().trim())
+            }.show()
+    }
+
+    private fun setTimer(minutes: Int, note: String) {
+        val label = note.ifBlank { "SÉVYA reminder" }
+        val intent = Intent(AlarmClock.ACTION_SET_TIMER)
+            .putExtra(AlarmClock.EXTRA_LENGTH, minutes * 60)
+            .putExtra(AlarmClock.EXTRA_MESSAGE, label)
+            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+        try {
+            startActivity(intent)
+            say("Theek hai, $minutes minute ka timer laga diya: $label.")
+        } catch (_: Exception) {
+            say("Is phone ka clock app timer set nahi kar paaya.")
+        }
+    }
+
+    private fun pickAlarmTime(note: String) {
+        val now = Calendar.getInstance()
+        TimePickerDialog(this, { _, hour, minute -> setAlarm(hour, minute, note) },
+            now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), false).show()
+    }
+
+    private fun setAlarm(hour: Int, minute: Int, note: String) {
+        val label = note.ifBlank { "SÉVYA reminder" }
+        val intent = Intent(AlarmClock.ACTION_SET_ALARM)
+            .putExtra(AlarmClock.EXTRA_HOUR, hour)
+            .putExtra(AlarmClock.EXTRA_MINUTES, minute)
+            .putExtra(AlarmClock.EXTRA_MESSAGE, label)
+            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+        try {
+            startActivity(intent)
+            say("Alarm " + String.format(Locale.US, "%02d:%02d", hour, minute) + " ke liye set kar diya: $label.")
+        } catch (_: Exception) {
+            say("Is phone ka clock app alarm set nahi kar paaya.")
         }
     }
 
@@ -714,7 +563,21 @@ class MainActivity : Activity() {
             .setNegativeButton("Close", null)
             .show()
     }
-    override fun onResume() { super.onResume(); visible = this; if (::liveStatusMonitor.isInitialized) liveStatusMonitor.start(); if (::dashboardWeatherTitle.isInitialized) refreshDashboardWeather() }
+    override fun onResume() {
+        super.onResume()
+        visible = this
+        liveStatusMonitor.start()
+        UiState.aiReady.value = aiBrain.isConfigured()
+        if (!demoMode) {
+            refreshRecent()
+            refreshDashboardWeather()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        applyLaunchIntent(intent)
+    }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -729,11 +592,12 @@ class MainActivity : Activity() {
         try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
         try {
             val image = InputImage.fromFilePath(this, uri)
-            status.text = "READING IMAGE"
+            status = "READING IMAGE"
             MultiScriptOcr.process(image, { extracted ->
                 val text = extracted.trim()
                 if (text.isBlank()) say("Image mein readable text nahi mila.")
                 else {
+                    recordActivity("Read", "Image text")
                     log("OCR TEXT:\n" + text.take(2500))
                     if (aiBrain.isConfigured()) askAi("Read this extracted image text and help me understand it:\n" + text.take(5000))
                     else say("Image ka text padh liya. Gemini connect karne par main iska meaning bhi samjha sakti hoon. " + text.take(350))
@@ -754,11 +618,11 @@ class MainActivity : Activity() {
         catch (_: android.content.ActivityNotFoundException) { say("File picker available nahi hai.") }
     }
 
-    private fun openDocumentForReading() {
+    private fun openDocumentForReading(pdfOnly: Boolean = false) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
-            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
+            putExtra(Intent.EXTRA_MIME_TYPES, if (pdfOnly) arrayOf("application/pdf") else arrayOf(
                 "application/pdf",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 "text/plain"
@@ -769,8 +633,17 @@ class MainActivity : Activity() {
         catch (_: android.content.ActivityNotFoundException) { say("File picker available nahi hai.") }
     }
 
+    private fun displayName(uri: Uri): String {
+        val name = try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        } catch (_: Exception) { null }
+        return name ?: uri.lastPathSegment ?: "Document"
+    }
+
     private fun readDocument(uri: Uri) {
-        status.text = "READING DOCUMENT"
+        status = "READING DOCUMENT"
         Thread {
             val extracted = try { DocumentReader.read(this, uri) }
             catch (e: Exception) { "ERROR: " + (e.message ?: "Document read nahi ho paaya.") }
@@ -778,6 +651,7 @@ class MainActivity : Activity() {
                 if (extracted.startsWith("ERROR:")) {
                     say(extracted.removePrefix("ERROR:").trim())
                 } else {
+                    recordActivity("Read", displayName(uri))
                     log("DOCUMENT TEXT:\n" + extracted.take(2500))
                     if (aiBrain.isConfigured()) {
                         askAi("Read and explain this document. Give a clear summary and important points:\n" + extracted.take(6000))
@@ -815,7 +689,7 @@ class MainActivity : Activity() {
             }.setNegativeButton("Cancel", null).show()
     }
 
-    override fun onPause() { visible = null; stop(); if (::liveStatusMonitor.isInitialized) liveStatusMonitor.stop(); super.onPause() }
+    override fun onPause() { visible = null; stop(); liveStatusMonitor.stop(); super.onPause() }
     override fun onDestroy() {
         unregisterReceiver(smsResult); recognizer?.destroy(); tts.shutdown(); super.onDestroy()
     }
@@ -825,33 +699,54 @@ class MainActivity : Activity() {
         Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE, Manifest.permission.SEND_SMS), 1)
 
     private fun log(t: String) {
-        val updated = (t + "\n\n" + logView.text).take(3000)
-        logView.text = updated
-        getSharedPreferences("sevya_chat", MODE_PRIVATE).edit().putString("log", updated).apply()
-        chatTranscriptView?.text = updated
-        val activityPrefs = getSharedPreferences("sevya_activity", MODE_PRIVATE)
-        val stamp = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date())
-        val entry = stamp + " · " + t.replace(Regex("\\s+"), " ").take(100)
-        val previous = activityPrefs.getString("items", "") ?: ""
-        val items = (listOf(entry) + previous.lineSequence().filter { it.isNotBlank() }.toList()).distinct().take(20)
-        val history = items.joinToString("\n")
-        activityPrefs.edit().putString("items", history).apply()
-        if (::recentActivityView.isInitialized) {
-            recentActivityView.text = items.take(2).joinToString("   •   ")
-        }
+        UiState.messages.add(ChatLog.fromLogLine(t, System.currentTimeMillis()))
+        while (UiState.messages.size > MAX_MESSAGES) UiState.messages.removeAt(0)
+        saveConversation()
+    }
+
+    private fun saveConversation() {
+        getSharedPreferences("sevya_chat", MODE_PRIVATE).edit()
+            .putString("messages", ChatLog.encode(UiState.messages)).apply()
+    }
+
+    private fun loadSavedConversation() {
+        if (UiState.messages.isNotEmpty()) return
+        val saved = ChatLog.decode(getSharedPreferences("sevya_chat", MODE_PRIVATE).getString("messages", null))
+        if (saved.isNotEmpty()) UiState.messages.addAll(saved.takeLast(MAX_MESSAGES))
+        else UiState.messages.add(ChatMessage(false,
+            "Namaste Priyanshu! Main SÉVYA hoon. Aap message type kar sakte hain ya voice se baat shuru kar sakte hain.",
+            System.currentTimeMillis()))
+    }
+
+    /** Adds a line to "Recent Activity", e.g. recordActivity("Read", "Mass_Transfer.pdf"). */
+    private fun recordActivity(verb: String, title: String) {
+        val prefs = getSharedPreferences("sevya_activity", MODE_PRIVATE)
+        val entry = RecentActivity.encode(verb, title, System.currentTimeMillis())
+        prefs.edit().putString("items", RecentActivity.add(prefs.getString("items", "") ?: "", entry)).apply()
+        refreshRecent()
+    }
+
+    private fun refreshRecent() {
+        val saved = getSharedPreferences("sevya_activity", MODE_PRIVATE).getString("items", "") ?: ""
+        val now = System.currentTimeMillis()
+        val items = saved.lineSequence().mapNotNull { RecentActivity.parse(it, now) }.take(5).toList()
+        UiState.recent.clear()
+        UiState.recent.addAll(items)
     }
 
     private fun showRecentActivity() {
-        val items = getSharedPreferences("sevya_activity", MODE_PRIVATE)
-            .getString("items", "") ?: ""
-        val history = if (items.isBlank()) "Abhi koi activity record nahi hui." else items
+        val saved = getSharedPreferences("sevya_activity", MODE_PRIVATE).getString("items", "") ?: ""
+        val now = System.currentTimeMillis()
+        val history = saved.lineSequence().mapNotNull { RecentActivity.parse(it, now) }
+            .joinToString("\n\n") { it.title + "\n" + it.subtitle }
+            .ifBlank { "Abhi koi activity record nahi hui." }
         AlertDialog.Builder(this).setTitle("Recent activity")
             .setMessage(history)
             .setPositiveButton("Close", null)
             .setNeutralButton("Clear history") { _, _ ->
                 say("Recent activity clear kar di.")
                 getSharedPreferences("sevya_activity", MODE_PRIVATE).edit().clear().apply()
-                if (::recentActivityView.isInitialized) recentActivityView.text = "No recent activity yet."
+                refreshRecent()
             }.show()
     }
 
@@ -870,45 +765,37 @@ class MainActivity : Activity() {
                 val city = field.text.toString().trim()
                 if (city.isNotBlank()) {
                     prefs.edit().putString("city", city).apply()
-                    refreshDashboardWeather(city)
+                    refreshDashboardWeather(city, force = true)
                 } else say("City ka naam likhiye.")
             }.show()
     }
 
-    private fun refreshDashboardWeather(city: String =
-        getSharedPreferences("sevya_weather", MODE_PRIVATE).getString("city", "Sangrur") ?: "Sangrur") {
-        if (!::dashboardWeatherTitle.isInitialized || !::dashboardWeatherDetails.isInitialized) return
-        dashboardWeatherTitle.text = "$city · Updating…"
-        dashboardWeatherDetails.text = "Fetching current conditions and 3-day forecast."
+    private fun savedCity(): String =
+        getSharedPreferences("sevya_weather", MODE_PRIVATE).getString("city", "Sangrur") ?: "Sangrur"
+
+    /** Blocking: looks up the city and its forecast. Call from a background thread. */
+    private fun loadWeather(city: String): WeatherUi {
+        val places = fetch(WeatherParser.geocodeUrl(city)).optJSONArray("results")
+        if (places == null || places.length() == 0) throw IllegalArgumentException("City not found")
+        val place = places.getJSONObject(0)
+        val forecast = fetch(WeatherParser.forecastUrl(place.getDouble("latitude"), place.getDouble("longitude")))
+        return WeatherParser.parse(place, forecast, System.currentTimeMillis())
+    }
+
+    private fun refreshDashboardWeather(city: String = savedCity(), force: Boolean = false) {
+        if (demoMode) return
+        val current = UiState.weather.value
+        val sameCity = current.city.equals(city, ignoreCase = true)
+        if (!force && sameCity && current.tempC != null &&
+            System.currentTimeMillis() - current.updatedMs < 10 * 60_000L) return
+        UiState.weather.value = if (sameCity) current.copy(loading = true) else WeatherUi(city = city)
         Thread {
-            val result = try {
-                val places = fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&name=" + Uri.encode(city))
-                    .optJSONArray("results")
-                if (places == null || places.length() == 0) throw IllegalArgumentException("City not found")
-                val place = places.getJSONObject(0)
-                val forecast = fetch("https://api.open-meteo.com/v1/forecast?current=temperature_2m,relative_humidity_2m,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=3&timezone=auto&latitude=" +
-                    place.getDouble("latitude") + "&longitude=" + place.getDouble("longitude"))
-                val current = forecast.getJSONObject("current")
-                val daily = forecast.getJSONObject("daily")
-                val today = daily.getJSONArray("time").getString(0)
-                val high = daily.getJSONArray("temperature_2m_max").getDouble(0).toInt()
-                val low = daily.getJSONArray("temperature_2m_min").getDouble(0).toInt()
-                val rain = daily.getJSONArray("precipitation_probability_max").optInt(0)
-                val date = try { SimpleDateFormat("EEE", Locale.ENGLISH).format(SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(today)!!) }
-                    catch (_: Exception) { "Today" }
-                val title = place.getString("name") + " · " + current.getDouble("temperature_2m").toInt() + "°C"
-                val details = "Humidity " + current.getInt("relative_humidity_2m") + "%  ·  Wind " +
-                    current.getDouble("wind_speed_10m").toInt() + " km/h\n" +
-                    "$date  $low° / $high°  ·  Rain $rain%  ·  Open-Meteo"
-                title to details
-            } catch (_: Exception) {
-                city + " · Weather unavailable" to "Internet ya city name check kijiye. Tap Refresh to retry."
-            }
+            val result = try { loadWeather(city) } catch (_: Exception) { null }
             handler.post {
-                if (::dashboardWeatherTitle.isInitialized && ::dashboardWeatherDetails.isInitialized) {
-                    dashboardWeatherTitle.text = result.first
-                    dashboardWeatherDetails.text = result.second
-                }
+                val now = UiState.weather.value
+                UiState.weather.value = result
+                    ?: if (now.tempC != null && now.city.equals(city, ignoreCase = true)) now.copy(loading = false)
+                    else WeatherUi(city = city, loading = false, error = "Weather unavailable")
             }
         }.start()
     }
@@ -925,18 +812,41 @@ class MainActivity : Activity() {
         handler.removeCallbacks(listenTask)
         recognizer?.cancel()
         if (ttsReady) tts.stop()
-        status.text = "READY"
+        UiState.level.floatValue = 0f
+        status = "READY"
     }
 
     fun say(t: String) {
         log("SEVYA: " + t)
         handler.removeCallbacks(listenTask)
         recognizer?.cancel()
-        val spoken = SpeechText.forSpeech(t)
+        val spoken = if (UiState.muted.value) "" else SpeechText.forSpeech(t)
         if (!ttsReady || spoken.isBlank()) { next(300); return }
-        speaking = true; status.text = "SPEAKING"
+        speaking = true; status = "SPEAKING"
         lastId = UUID.randomUUID().toString()
         if (tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, lastId) != TextToSpeech.SUCCESS) { speaking = false; next(300) }
+    }
+
+    /** Reads a chat message aloud again without adding it to the chat. */
+    private fun replay(text: String) {
+        val spoken = SpeechText.forSpeech(text)
+        if (!ttsReady || spoken.isBlank()) return
+        if (UiState.muted.value) {
+            Toast.makeText(this, "Voice is muted", Toast.LENGTH_SHORT).show()
+            return
+        }
+        handler.removeCallbacks(listenTask)
+        recognizer?.cancel()
+        speaking = true; status = "SPEAKING"
+        lastId = UUID.randomUUID().toString()
+        if (tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, lastId) != TextToSpeech.SUCCESS) { speaking = false; next(300) }
+    }
+
+    private fun toggleMute() {
+        val muted = !UiState.muted.value
+        UiState.muted.value = muted
+        getSharedPreferences("sevya_voice", MODE_PRIVATE).edit().putBoolean("muted", muted).apply()
+        if (muted && ttsReady) tts.stop()
     }
 
     fun incoming(t: String) { if (pending == null) say(t) else log(t) }
@@ -947,7 +857,7 @@ class MainActivity : Activity() {
 
     private fun next(delay: Long) {
         handler.removeCallbacks(listenTask)
-        if (active) handler.postDelayed(listenTask, delay) else status.text = "READY"
+        if (active) handler.postDelayed(listenTask, delay) else status = "READY"
     }
 
     private fun listenNow() {
@@ -958,11 +868,11 @@ class MainActivity : Activity() {
             else SpeechRecognizer.createSpeechRecognizer(this)
         recognizer = r
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(p: Bundle?) { status.text = if (onDeviceAvailable) "LISTENING · ON-DEVICE" else "LISTENING · SYSTEM SERVICE" }
+            override fun onReadyForSpeech(p: Bundle?) { status = if (onDeviceAvailable) "LISTENING · ON-DEVICE" else "LISTENING · SYSTEM SERVICE" }
             override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(v: Float) {}
+            override fun onRmsChanged(v: Float) { UiState.level.floatValue = ((v + 2f) / 12f).coerceIn(0f, 1f) }
             override fun onBufferReceived(b: ByteArray?) {}
-            override fun onEndOfSpeech() { status.text = "THINKING" }
+            override fun onEndOfSpeech() { UiState.level.floatValue = 0f; status = "THINKING" }
             override fun onPartialResults(p: Bundle?) {}
             override fun onEvent(type: Int, p: Bundle?) {}
             override fun onResults(results: Bundle?) {
@@ -986,6 +896,9 @@ class MainActivity : Activity() {
 
     private fun handle(raw: String) {
         log("Aap: " + raw)
+        if (raw.trim().lowercase() !in listOf("haan", "han", "ha", "haa", "yes", "haan karo", "yes karo", "stop", "ruko", "band karo", "bas")) {
+            recordActivity("Asked", raw)
+        }
         val t = raw.trim().replace(Regex("^(suno )?(sevya|seva|savya|sevia|sewa)\\b[ ,]*", RegexOption.IGNORE_CASE), "")
         val low = t.lowercase().trim()
         if (low in listOf("stop", "ruko", "band karo", "bas")) { stop(); return }
@@ -1030,7 +943,7 @@ class MainActivity : Activity() {
         val mine = ++request
         handler.removeCallbacks(listenTask)
         recognizer?.cancel()
-        status.text = "PLANNING"
+        status = "PLANNING"
         Thread {
             try {
                 val explicitlyAskedForScreen = task.contains("screen", true) ||
@@ -1055,7 +968,7 @@ class MainActivity : Activity() {
             .setMessage(lines.joinToString("\n") + "\n\nOnly continue if these actions look correct.")
             .setNegativeButton("Cancel") { _, _ -> say("Task cancel kar diya.") }
             .setPositiveButton("Approve & run") { _, _ ->
-                status.text = "EXECUTING"
+                status = "EXECUTING"
                 Thread {
                     val result = AgentActionExecutor({ SevyaAccessibilityService.current() }, { appCatalog.find(it)?.packageName }).execute(actions)
                     handler.post { say(result) }
@@ -1108,12 +1021,8 @@ class MainActivity : Activity() {
     private fun confirmDirectAction(action: Action, service: SevyaAccessibilityService) {
         // A confirmation dialog is not sufficient protection for external side effects:
         // block sensitive screen buttons before offering the user an approval prompt.
-        val sensitiveTarget = Regex(
-            "\\b(send|submit|pay|payment|buy|purchase|order|delete|remove|transfer|confirm|post|publish|share|call|checkout)\\b",
-            RegexOption.IGNORE_CASE
-        )
         val tapLabel = action.text ?: action.label ?: action.value.orEmpty()
-        if (action.action == Action.TAP && sensitiveTarget.containsMatchIn(tapLabel)) {
+        if (action.action == Action.TAP && SensitiveActions.isSensitive(tapLabel)) {
             say("Ye sensitive button hai. SÉVYA ise automatically tap nahi karegi.")
             return
         }
@@ -1130,7 +1039,7 @@ class MainActivity : Activity() {
             .setMessage(description + "\n\nSÉVYA will perform this action on the currently open app.")
             .setNegativeButton("Cancel") { _, _ -> say("Action cancel kar diya.") }
             .setPositiveButton("Approve") { _, _ ->
-                status.text = "EXECUTING"
+                status = "EXECUTING"
                 Thread {
                     val result = service.execute(action)
                     handler.post { say(result) }
@@ -1145,11 +1054,12 @@ class MainActivity : Activity() {
             say("Pehle Settings mein SÉVYA Accessibility permission enable kijiye.")
             return
         }
-        status.text = "CAPTURING SCREEN"
+        status = "CAPTURING SCREEN"
         service.captureScreenText { extracted ->
             handler.post {
                 if (extracted.isBlank()) say("Screen par readable text nahi mila.")
                 else {
+                    recordActivity("Read", "Screen text")
                     log("SCREEN OCR:\n" + extracted.take(2500))
                     if (aiBrain.isConfigured()) askAi("Explain the following text read from my current screen:\n" + extracted)
                     else say("Screen ka text padh liya. " + extracted.take(400))
@@ -1179,7 +1089,7 @@ class MainActivity : Activity() {
             .setPositiveButton("Clear") { _, _ ->
                 aiBrain.clearHistory()
                 getSharedPreferences("sevya_chat", MODE_PRIVATE).edit().clear().apply()
-                logView.text = "Conversation memory cleared."
+                UiState.messages.clear()
                 say("Conversation memory clear kar di.")
             }.show()
     }
@@ -1212,6 +1122,7 @@ class MainActivity : Activity() {
                     val entered = keyInput.text.toString().trim()
                     if (entered.isNotEmpty()) aiBrain.saveApiKey(entered)
                     aiBrain.saveModel(modelInput.text.toString())
+                    UiState.aiReady.value = aiBrain.isConfigured()
                     if (aiBrain.isConfigured()) {
                         online { aiBrain.ask("Connection test: reply briefly in Hinglish that SÉVYA is connected and ready.") }
                     } else say("Gemini API key add kijiye.")
@@ -1221,6 +1132,7 @@ class MainActivity : Activity() {
             }
             .setNeutralButton("Remove key") { _, _ ->
                 aiBrain.clearApiKey()
+                UiState.aiReady.value = false
                 say("Saved Gemini key remove kar di.")
             }
             .setNegativeButton("Cancel", null)
@@ -1250,15 +1162,15 @@ class MainActivity : Activity() {
         finally { c.disconnect() }
     }
 
-    private fun online(work: () -> String) {
+    private fun online(after: (() -> Unit)? = null, work: () -> String) {
         val mine = ++request
         handler.removeCallbacks(listenTask)
         recognizer?.cancel()
         speaking = true
-        status.text = "SEARCHING"
+        status = "SEARCHING"
         Thread {
             val answer = try { work() } catch (e: Exception) { "Internet se jaankari nahi mil paayi. Connection check kijiye." }
-            handler.post { if (mine == request) say(answer) }
+            handler.post { if (mine == request) { say(answer); after?.invoke() } }
         }.start()
     }
 
@@ -1273,35 +1185,16 @@ class MainActivity : Activity() {
     }
 
     private fun weather(command: String) {
-        val skip = setOf("mausam", "weather", "ka", "ki", "ke", "in", "of", "the", "batao", "aaj", "kaisa", "hai", "kya", "mein", "me", "today")
-        val city = command.split(" ").filter { it.isNotBlank() && it !in skip }.joinToString(" ")
-        if (city.isEmpty()) { say("Shehar ka naam bhi boliye, jaise: Delhi ka mausam."); return }
-        online {
-            val places = fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&name=" + Uri.encode(city)).optJSONArray("results")
-            if (places == null) city + " naam ki jagah nahi mili."
-            else {
-                val place = places.getJSONObject(0)
-                val forecast = fetch("https://api.open-meteo.com/v1/forecast?current=temperature_2m,relative_humidity_2m,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=3&timezone=auto&latitude=" +
-                    place.getDouble("latitude") + "&longitude=" + place.getDouble("longitude"))
-                val now = forecast.getJSONObject("current")
-                val daily = forecast.getJSONObject("daily")
-                val dates = daily.getJSONArray("time")
-                val highs = daily.getJSONArray("temperature_2m_max")
-                val lows = daily.getJSONArray("temperature_2m_min")
-                val rain = daily.getJSONArray("precipitation_probability_max")
-                val days = (0 until dates.length()).joinToString("\n") { i ->
-                    val date = dates.getString(i)
-                    val day = try { SimpleDateFormat("EEE", Locale.ENGLISH).format(SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(date)!!) }
-                        catch (_: Exception) { date }
-                    day + ": " + lows.getDouble(i).toInt() + "° / " + highs.getDouble(i).toInt() +
-                        "° · Rain " + rain.optInt(i) + "%"
-                }
-                place.getString("name") + " · LIVE WEATHER\n" +
-                    "Now: " + now.getDouble("temperature_2m") + "°C\n" +
-                    "Humidity: " + now.getInt("relative_humidity_2m") + "% · Wind: " +
-                    now.getDouble("wind_speed_10m") + " km/h\n\n3-DAY FORECAST\n" + days +
-                    "\n\nSource: Open-Meteo."
+        val city = WeatherParser.cityFrom(command).ifEmpty { savedCity() }
+        var card: WeatherUi? = null
+        online(after = {
+            card?.let { UiState.messages.add(ChatMessage(false, "", System.currentTimeMillis(), weather = it)) }
+        }) {
+            val loaded = try { loadWeather(city) } catch (_: IllegalArgumentException) {
+                return@online city + " naam ki jagah nahi mili."
             }
+            card = loaded
+            WeatherParser.summary(loaded)
         }
     }
 
