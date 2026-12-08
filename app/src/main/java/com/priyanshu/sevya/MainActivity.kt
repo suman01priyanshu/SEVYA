@@ -198,10 +198,8 @@ class MainActivity : Activity() {
             setPadding(dp(10), dp(7), dp(12), dp(7))
             background = rounded(Color.parseColor("#0A1928"), strokeColor, 22)
         }
-        val avatar = ImageView(this).apply {
-            setImageResource(R.drawable.sevya_avatar)
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            contentDescription = "SÉVYA holographic female avatar"
+        val avatar = HologramAvatarView(this).apply {
+            contentDescription = "SÉVYA holographic avatar"
         }
         hero.addView(avatar, LinearLayout.LayoutParams(dp(116), dp(126)))
         val heroText = LinearLayout(this).apply {
@@ -540,10 +538,8 @@ class MainActivity : Activity() {
                     setStroke(dp(1), Color.parseColor("#285D83"))
                 }
             }
-            val chatAvatar = ImageView(this@MainActivity).apply {
-                setImageResource(R.drawable.sevya_avatar)
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                contentDescription = "SÉVYA female holographic avatar"
+            val chatAvatar = HologramAvatarView(this@MainActivity).apply {
+                contentDescription = "SÉVYA holographic avatar"
             }
             identity.addView(chatAvatar, LinearLayout.LayoutParams(dp(58), dp(58)))
             val identityText = LinearLayout(this@MainActivity).apply {
@@ -936,10 +932,11 @@ class MainActivity : Activity() {
         log("SEVYA: " + t)
         handler.removeCallbacks(listenTask)
         recognizer?.cancel()
-        if (!ttsReady) { next(300); return }
+        val spoken = SpeechText.forSpeech(t)
+        if (!ttsReady || spoken.isBlank()) { next(300); return }
         speaking = true; status.text = "SPEAKING"
         lastId = UUID.randomUUID().toString()
-        if (tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, lastId) != TextToSpeech.SUCCESS) { speaking = false; next(300) }
+        if (tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, lastId) != TextToSpeech.SUCCESS) { speaking = false; next(300) }
     }
 
     fun incoming(t: String) { if (pending == null) say(t) else log(t) }

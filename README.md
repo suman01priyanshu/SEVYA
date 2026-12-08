@@ -67,3 +67,27 @@ Permissions are optional and feature-specific. Android and individual apps restr
 ## Project status
 
 This is an actively validated prototype. A successful Gradle build confirms compilation, not complete device compatibility. The release APK will be considered ready only after the current CI emulator installation/launch test passes and remaining limitations are clearly documented.
+
+## Signing key (optional, recommended)
+
+Without a fixed key every CI build gets a new debug key, so a new APK cannot be installed over the old one. To fix that, create a keystore once and add four repository secrets:
+
+```bash
+keytool -genkeypair -v -keystore sevya.jks -alias sevya -keyalg RSA -keysize 2048 -validity 10000
+base64 -w0 sevya.jks    # paste this as SEVYA_KEYSTORE_B64
+```
+
+| Secret | Value |
+| --- | --- |
+| `SEVYA_KEYSTORE_B64` | base64 of `sevya.jks` |
+| `SEVYA_KEYSTORE_PASSWORD` | keystore password |
+| `SEVYA_KEY_ALIAS` | `sevya` |
+| `SEVYA_KEY_PASSWORD` | key password |
+
+Keep a backup of `sevya.jks` somewhere safe and never commit it. If the secrets are missing, the build falls back to the default debug key.
+
+## Tests
+
+```bash
+gradle testDebugUnitTest
+```

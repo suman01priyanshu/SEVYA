@@ -39,7 +39,22 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Prepare signing key (optional)
+        env:
+          SEVYA_KEYSTORE_B64: ${{ secrets.SEVYA_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$SEVYA_KEYSTORE_B64" ]; then
+            echo "$SEVYA_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/sevya.jks"
+            echo "SEVYA_KEYSTORE_PATH=$RUNNER_TEMP/sevya.jks" >> "$GITHUB_ENV"
+          else
+            echo "SEVYA_KEYSTORE_B64 secret is not set; using the default debug key."
+          fi
+
       - name: Build SEVYA APK
+        env:
+          SEVYA_KEYSTORE_PASSWORD: ${{ secrets.SEVYA_KEYSTORE_PASSWORD }}
+          SEVYA_KEY_ALIAS: ${{ secrets.SEVYA_KEY_ALIAS }}
+          SEVYA_KEY_PASSWORD: ${{ secrets.SEVYA_KEY_PASSWORD }}
         run: gradle --no-daemon assembleDebug
 
       - name: Upload APK
@@ -49,6 +64,9 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Run unit tests
+        run: gradle --no-daemon testDebugUnitTest
 
       - name: Install and launch on Android emulator
         timeout-minutes: 20

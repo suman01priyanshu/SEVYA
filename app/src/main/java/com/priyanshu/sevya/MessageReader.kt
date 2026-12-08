@@ -39,7 +39,7 @@ class MessageReader : NotificationListenerService() {
         }
         val from = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: return
         var body = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: return
-        if (Regex("otp|one.time|password|pin|code", RegexOption.IGNORE_CASE).containsMatchIn(body))
+        if (SecretMessageFilter.looksSensitive(body))
             body = "Is message mein code ho sakta hai, isliye nahi padh rahi."
         val line = from + " ka message: " + body.take(300)
         if (line == last) return
@@ -55,7 +55,10 @@ class MessageReader : NotificationListenerService() {
         Handler(Looper.getMainLooper()).post {
             val screen = MainActivity.visible
             if (screen != null) screen.incoming(line)
-            else if (ready) tts?.speak(line, TextToSpeech.QUEUE_ADD, null, "msg")
+            else if (ready) {
+                val spoken = SpeechText.forSpeech(line)
+                if (spoken.isNotBlank()) tts?.speak(spoken, TextToSpeech.QUEUE_ADD, null, "msg")
+            }
         }
     }
 }

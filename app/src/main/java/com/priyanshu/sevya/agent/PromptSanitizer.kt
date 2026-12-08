@@ -8,11 +8,13 @@ object PromptSanitizer {
         Regex("you are now", RegexOption.IGNORE_CASE),
         Regex("new instructions", RegexOption.IGNORE_CASE),
         Regex("system prompt", RegexOption.IGNORE_CASE),
-        Regex("disregard", RegexOption.IGNORE_CASE),
+        Regex("\\bdisregard\\b", RegexOption.IGNORE_CASE),
         Regex("pretend you", RegexOption.IGNORE_CASE),
-        Regex("act as", RegexOption.IGNORE_CASE),
+        Regex("\\bact as\\b", RegexOption.IGNORE_CASE),
         Regex("jailbreak", RegexOption.IGNORE_CASE),
-        Regex("DAN mode", RegexOption.IGNORE_CASE)
+        Regex("\\bDAN mode\\b", RegexOption.IGNORE_CASE),
+        Regex("\\binstructions?\\b.{0,25}\\b(ignore|bhool|bhul|nazarandaz)", RegexOption.IGNORE_CASE),
+        Regex("\\b(ignore|bhool|bhul|nazarandaz)\\b.{0,25}\\binstructions?\\b", RegexOption.IGNORE_CASE)
     )
     
     private const val MAX_COMMAND_LENGTH = 2000

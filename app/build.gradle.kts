@@ -17,9 +17,28 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+
+    // A fixed signing key lets a new APK install over the old one and keep its data.
+    // CI passes the key through environment variables; without them the default debug key is used.
+    val keystorePath = System.getenv("SEVYA_KEYSTORE_PATH")
+    if (!keystorePath.isNullOrBlank() && file(keystorePath).exists()) {
+        signingConfigs {
+            create("sevya") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("SEVYA_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("SEVYA_KEY_ALIAS")
+                keyPassword = System.getenv("SEVYA_KEY_PASSWORD")
+            }
+        }
+        buildTypes {
+            getByName("debug") { signingConfig = signingConfigs.getByName("sevya") }
+        }
+    }
 }
 
 dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

@@ -4,6 +4,10 @@ package com.priyanshu.sevya.agent
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** Optional string field: null when missing, JSON null or blank (org.json hands back the null fallback). */
+internal fun JSONObject.optText(key: String): String? =
+    if (isNull(key)) null else optString(key).takeIf { it.isNotBlank() }
+
 data class Action(
     val action: String,
     val packageName: String? = null,
@@ -63,19 +67,19 @@ object ActionJsonParser {
                 val obj = jsonArray.getJSONObject(i)
                 Action(
                     action = obj.getString("action"),
-                    packageName = obj.optString("package", null).takeIf { it.isNotBlank() },
-                    label = obj.optString("label", null).takeIf { it.isNotBlank() },
-                    text = obj.optString("text", null).takeIf { it.isNotBlank() },
-                    value = obj.optString("value", null).takeIf { it.isNotBlank() },
-                    hint = obj.optString("hint", null).takeIf { it.isNotBlank() },
-                    direction = obj.optString("direction", null).takeIf { it.isNotBlank() },
+                    packageName = obj.optText("package"),
+                    label = obj.optText("label"),
+                    text = obj.optText("text"),
+                    value = obj.optText("value"),
+                    hint = obj.optText("hint"),
+                    direction = obj.optText("direction"),
                     x = if (obj.has("x")) obj.getInt("x") else null,
                     y = if (obj.has("y")) obj.getInt("y") else null,
-                    distance = obj.optString("distance", null).takeIf { it.isNotBlank() },
+                    distance = obj.optText("distance"),
                     timeoutMs = obj.optLong("timeout_ms", 3000L),
-                    message = obj.optString("message", null).takeIf { it.isNotBlank() },
-                    prompt = obj.optString("prompt", null).takeIf { it.isNotBlank() },
-                    outputKey = obj.optString("outputKey", null).takeIf { it.isNotBlank() }
+                    message = obj.optText("message"),
+                    prompt = obj.optText("prompt"),
+                    outputKey = obj.optText("outputKey")
                 )
             }
         } catch (e: Exception) {

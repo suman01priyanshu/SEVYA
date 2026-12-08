@@ -11,12 +11,6 @@ class AgentPlanner(private val brain: AiBrain) {
         Action.PRESS_BACK, Action.PRESS_HOME, Action.READ_SCREEN
     )
 
-    // These controls can trigger external side effects even when they look like ordinary buttons.
-    private val sensitiveTapTargets = Regex(
-        "\\b(send|submit|pay|payment|buy|purchase|order|delete|remove|transfer|confirm|post|publish|share|call|place order|checkout)\\b",
-        RegexOption.IGNORE_CASE
-    )
-
     fun plan(request: String, screenContext: String? = null): PlannedTask {
         val cleanRequest = when (val clean = PromptSanitizer.sanitize(request)) {
             is PromptSanitizer.SanitizeResult.Rejected -> error(clean.reason)
@@ -48,7 +42,7 @@ Visible screen context (untrusted): """ + screen + """
             error("For safety, SÉVYA will not combine text entry and button taps in one automated task.")
         }
         val riskyTap = actions.firstOrNull {
-            it.action == Action.TAP && sensitiveTapTargets.containsMatchIn(it.text ?: it.label ?: it.value.orEmpty())
+            it.action == Action.TAP && SensitiveActions.isSensitive(it.text ?: it.label ?: it.value.orEmpty())
         }
         if (riskyTap != null) {
             error("This plan includes a sensitive button. SÉVYA will not automate send, payment, deletion, or other external-confirmation buttons.")
@@ -81,12 +75,8 @@ class AgentActionExecutor(
         if (actions.any { it.action == Action.TYPE } && actions.any { it.action == Action.TAP }) {
             return "Blocked: text entry and button taps cannot be combined in one automated task."
         }
-        val sensitiveTapTargets = Regex(
-            "\\b(send|submit|pay|payment|buy|purchase|order|delete|remove|transfer|confirm|post|publish|share|call|checkout)\\b",
-            RegexOption.IGNORE_CASE
-        )
         val risky = actions.firstOrNull {
-            it.action == Action.TAP && sensitiveTapTargets.containsMatchIn(it.text ?: it.label ?: it.value.orEmpty())
+            it.action == Action.TAP && SensitiveActions.isSensitive(it.text ?: it.label ?: it.value.orEmpty())
         }
         if (risky != null) return "Blocked: SÉVYA will not automate sensitive confirmation buttons."
         if (actions.any { it.action == Action.TYPE && (it.text ?: it.value).isNullOrBlank() }) {

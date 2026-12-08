@@ -39,7 +39,7 @@ class AiBrain(private val context: Context) {
         prefs.edit().remove(KEY_CIPHER).remove(KEY_IV).apply()
     }
 
-    fun clearHistory() { historyPrefs.edit().remove("messages").apply() }
+    fun clearHistory() { historyPrefs.edit().remove("messages").remove("messages_iv").apply() }
 
     fun model(): String {
         val saved = prefs.getString(KEY_MODEL, null)
@@ -61,8 +61,7 @@ class AiBrain(private val context: Context) {
         require(clean.isNotEmpty()) { "Message is empty" }
 
         val contents = JSONArray()
-        val previous = historyPrefs.getString("messages", "[]") ?: "[]"
-        val old = try { JSONArray(previous) } catch (_: Exception) { JSONArray() }
+        val old = loadHistory()
         val start = (old.length() - 12).coerceAtLeast(0)
         for (i in start until old.length()) contents.put(old.getJSONObject(i))
 
@@ -131,10 +130,44 @@ class AiBrain(private val context: Context) {
             old.put(JSONObject().put("role", "model").put("parts", JSONArray().put(JSONObject().put("text", answer))))
             val bounded = JSONArray()
             for (i in (old.length() - 16).coerceAtLeast(0) until old.length()) bounded.put(old.get(i))
-            historyPrefs.edit().putString("messages", bounded.toString()).apply()
+            saveHistory(bounded)
             return answer.take(5000)
         } finally {
             connection.disconnect()
+        }
+    }
+
+    /** Chat history is encrypted with the same Keystore key as the API key. */
+    private fun loadHistory(): JSONArray {
+        val stored = historyPrefs.getString("messages", null) ?: return JSONArray()
+        val iv = historyPrefs.getString("messages_iv", null)
+        return try {
+            if (iv != null) {
+                val cipher = Cipher.getInstance(TRANSFORMATION)
+                cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(),
+                    GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
+                JSONArray(String(cipher.doFinal(Base64.decode(stored, Base64.NO_WRAP)), Charsets.UTF_8))
+            } else {
+                // History saved by an older version was plain text: encrypt it on first read.
+                JSONArray(stored).also { saveHistory(it) }
+            }
+        } catch (_: Exception) {
+            JSONArray()
+        }
+    }
+
+    private fun saveHistory(history: JSONArray) {
+        try {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+            val encrypted = cipher.doFinal(history.toString().toByteArray(Charsets.UTF_8))
+            historyPrefs.edit()
+                .putString("messages", Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                .putString("messages_iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                .apply()
+        } catch (_: Exception) {
+            // Never fall back to storing the conversation unencrypted.
+            historyPrefs.edit().remove("messages").remove("messages_iv").apply()
         }
     }
 
