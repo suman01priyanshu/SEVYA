@@ -3,16 +3,16 @@ package com.priyanshu.sevya
 import android.net.TrafficStats
 import android.os.Handler
 import android.os.Looper
-import android.widget.TextView
+import com.priyanshu.sevya.ui.UiText
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Displays the device's local clock and measured total network traffic deltas. */
+/** Publishes the device's local clock and measured total network traffic deltas to the home screen. */
 class LiveStatusMonitor(
-    private val dateView: TextView,
-    private val clockView: TextView,
-    private val networkView: TextView
+    private val dateView: UiText,
+    private val clockView: UiText,
+    private val networkView: UiText
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var previousRx = TrafficStats.getTotalRxBytes()

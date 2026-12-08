@@ -1,7 +1,13 @@
 package com.priyanshu.sevya
 
 import android.Manifest
-import android.app.Activity
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import com.priyanshu.sevya.ui.SevyaActions
+import com.priyanshu.sevya.ui.SevyaHomeScreen
+import com.priyanshu.sevya.ui.SevyaUiState
 import android.app.AlertDialog
 import android.app.Dialog
 import android.app.PendingIntent
@@ -40,16 +46,18 @@ import com.priyanshu.sevya.intelligence.TaskKind
 import com.priyanshu.sevya.intelligence.TaskRouter
 import com.priyanshu.sevya.documents.DocumentReader
 
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     companion object { var visible: MainActivity? = null; private const val REQUEST_OCR_IMAGE = 702; private const val REQUEST_DOCUMENT = 703 }
 
-    private lateinit var status: TextView
-    private lateinit var dashboardWeatherTitle: TextView
-    private lateinit var dashboardWeatherDetails: TextView
-    private lateinit var recentActivityView: TextView
+    // Screen state lives in Compose; these names keep the feature code below unchanged.
+    private val ui = SevyaUiState()
+    private val status = ui.status
+    private val dashboardWeatherTitle = ui.weatherTitle
+    private val dashboardWeatherDetails = ui.weatherDetails
+    private val recentActivityView = ui.recentActivity
     private var chatTranscriptView: TextView? = null
     private lateinit var liveStatusMonitor: LiveStatusMonitor
-    private lateinit var logView: TextView
+    private val logView = ui.log
     private lateinit var tts: TextToSpeech
     private lateinit var aiBrain: AiBrain
     private lateinit var appCatalog: InstalledAppCatalog
@@ -59,8 +67,12 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val listenTask = Runnable { listenNow() }
     private var ttsReady = false
-    private var active = false
-    private var speaking = false
+    private var active: Boolean
+        get() = ui.listening
+        set(value) { ui.listening = value }
+    private var speaking: Boolean
+        get() = ui.speaking
+        set(value) { ui.speaking = value }
     private var errors = 0
     private var request = 0
     private var lastId = ""
@@ -79,258 +91,35 @@ class MainActivity : Activity() {
         appCatalog = InstalledAppCatalog(this)
         agentPlanner = AgentPlanner(aiBrain)
 
-        val density = resources.displayMetrics.density
-        fun dp(value: Int) = (value * density).toInt()
-        val cyan = Color.parseColor("#55E7FF")
-        val muted = Color.parseColor("#8CA5BC")
-        val backgroundColor = Color.parseColor("#050B18")
-        val cardColor = Color.parseColor("#0D1B2B")
-        val strokeColor = Color.parseColor("#203D52")
-
-        fun rounded(color: Int, stroke: Int = 0, radius: Int = 18) =
-            android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(radius).toFloat()
-                setColor(color)
-                if (stroke != 0) setStroke(dp(1), stroke)
-            }
-
-        fun label(value: String, size: Float, color: Int, bold: Boolean = false) =
-            TextView(this).apply {
-                text = value
-                textSize = size
-                setTextColor(color)
-                if (bold) setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-            }
-
-        fun actionButton(value: String, primary: Boolean = false, action: () -> Unit) =
-            Button(this).apply {
-                text = value
-                isAllCaps = false
-                textSize = 12f
-                minHeight = 0
-                minimumHeight = 0
-                setPadding(dp(12), dp(3), dp(12), dp(3))
-                setTextColor(if (primary) Color.parseColor("#03111D") else cyan)
-                background = rounded(if (primary) cyan else Color.parseColor("#122538"),
-                    if (primary) 0 else Color.parseColor("#31556C"), 14)
-                setOnClickListener { action() }
-            }
-
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(10), dp(16), dp(8))
-            background = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.parseColor("#050B18"), Color.parseColor("#091A2A"), backgroundColor)
-            )
-            fitsSystemWindows = true
-        }
-
-        // Compact brand header keeps the assistant identity visible without pushing chat below the fold.
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(5), dp(4), dp(10))
-        }
-        val brandColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        brandColumn.addView(label("SÉVYA", 25f, cyan, true))
-        brandColumn.addView(label("PRIYANSHU'S ASSISTANT", 9f, Color.parseColor("#D1B779")).apply {
-            letterSpacing = 0.16f
-        })
-        header.addView(brandColumn, LinearLayout.LayoutParams(0, -2, 1f))
-        status = label("● READY", 10f, cyan, true).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            background = rounded(Color.parseColor("#102B38"), Color.parseColor("#24556A"), 30)
-        }
-        header.addView(status)
-        val settingsTop = actionButton("⋮") { showSettingsMenu() }
-        header.addView(settingsTop, LinearLayout.LayoutParams(dp(46), dp(42)).apply { marginStart = dp(7) })
-        root.addView(header)
-
-        // Live system strip: local date/time and measured device network throughput.
-        val liveStrip = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(13), dp(10), dp(13), dp(10))
-            background = rounded(Color.parseColor("#0A1928"), strokeColor, 16)
-        }
-        val liveDate = label("", 10f, muted)
-        val liveClock = label("--:--:--", 19f, cyan, true)
-        val liveClockColumn = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(liveDate)
-            addView(liveClock)
-        }
-        liveStrip.addView(liveClockColumn, LinearLayout.LayoutParams(0, -2, 1f))
-        val networkLabel = label("↓ --  ↑ --", 10f, Color.parseColor("#B8D5E7"), true)
-        liveStrip.addView(networkLabel)
-        root.addView(liveStrip, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
-        liveStatusMonitor = LiveStatusMonitor(liveDate, liveClock, networkLabel)
-
-        // Compact live-weather dashboard card. City is configurable and cached locally.
-        val weatherCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(13), dp(9), dp(13), dp(9))
-            background = rounded(Color.parseColor("#0A1928"), strokeColor, 16)
-        }
-        val weatherTop = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val weatherHeading = label("LIVE WEATHER", 9f, muted, true)
-        weatherTop.addView(weatherHeading, LinearLayout.LayoutParams(0, -2, 1f))
-        weatherTop.addView(actionButton("City") { showDashboardWeatherCityDialog() })
-        weatherTop.addView(actionButton("Refresh") { refreshDashboardWeather() },
-            LinearLayout.LayoutParams(-2, dp(34)).apply { marginStart = dp(5) })
-        dashboardWeatherTitle = label("Sangrur · Loading…", 15f, cyan, true)
-        dashboardWeatherTitle.setPadding(0, dp(4), 0, dp(2))
-        dashboardWeatherDetails = label("Current temperature and forecast will appear here.", 10f, Color.parseColor("#B8D5E7"))
-        weatherCard.addView(weatherTop)
-        weatherCard.addView(dashboardWeatherTitle)
-        weatherCard.addView(dashboardWeatherDetails)
-        root.addView(weatherCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
-
-        // Holographic identity card.
-        val hero = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(7), dp(12), dp(7))
-            background = rounded(Color.parseColor("#0A1928"), strokeColor, 22)
-        }
-        val avatar = HologramAvatarView(this).apply {
-            contentDescription = "SÉVYA holographic avatar"
-        }
-        hero.addView(avatar, LinearLayout.LayoutParams(dp(116), dp(126)))
-        val heroText = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        heroText.addView(label("Your AI companion", 15f, Color.WHITE, true))
-        heroText.addView(label("I'm here. What shall we do?", 11f, muted).apply {
-            setPadding(0, dp(5), 0, dp(9))
-        })
-        heroText.addView(actionButton("Start voice", true) { start() },
-            LinearLayout.LayoutParams(-2, dp(40)))
-        hero.addView(heroText, LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
-
-        val conversationHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(2), dp(2), dp(7))
-        }
-        conversationHeader.addView(label("CONVERSATION", 10f, muted, true),
-            LinearLayout.LayoutParams(0, -2, 1f))
-        conversationHeader.addView(actionButton("History") { showRecentActivity() })
-        root.addView(conversationHeader)
-        recentActivityView = label("", 9f, Color.parseColor("#8CA5BC"))
+        liveStatusMonitor = LiveStatusMonitor(ui.liveDate, ui.liveClock, ui.network)
         val recentSaved = getSharedPreferences("sevya_activity", MODE_PRIVATE).getString("items", "") ?: ""
         recentActivityView.text = recentSaved.lineSequence().take(2).joinToString("   •   ")
-        root.addView(recentActivityView, LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = dp(5); leftMargin = dp(2); rightMargin = dp(2)
-        })
 
-        logView = TextView(this).apply {
-            textSize = 14f
-            gravity = Gravity.START
-            setTextColor(Color.parseColor("#EAF6FF"))
-            setPadding(dp(15), dp(15), dp(15), dp(15))
-            background = rounded(cardColor, strokeColor, 18)
-            minHeight = dp(150)
-            text = "Namaste Priyanshu! Main SÉVYA hoon.\n\nAap message type kar sakte hain ya voice se baat shuru kar sakte hain."
-            setLineSpacing(dp(3).toFloat(), 1.05f)
-        }
-        val conversationScroll = ScrollView(this).apply {
-            isFillViewport = true
-            clipToPadding = false
-            setPadding(0, 0, 0, dp(4))
-            addView(logView, android.view.ViewGroup.LayoutParams(-1, -2))
-        }
-        root.addView(conversationScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-
-        // One-tap actions are visible; advanced controls stay in the settings sheet.
-        val quickActions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, dp(8))
-        }
-        quickActions.addView(actionButton("Image") { openImageForOcr() },
-            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(3) })
-        quickActions.addView(actionButton("PDF / File") { openDocumentForReading() },
-            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
-        quickActions.addView(actionButton("Screen") { readScreenOcr() },
-            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
-        quickActions.addView(actionButton("Weather") { showWeatherCityDialog() },
-            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3) })
-        root.addView(quickActions)
-
-        // Second row completes the eight-tile quick-action grid.
-        val quickActionsSecond = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(7))
-        }
-        quickActionsSecond.addView(actionButton("Apps") { showInstalledApps() },
-            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(3) })
-        quickActionsSecond.addView(actionButton("Call") { showCallDialog() },
-            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
-        quickActionsSecond.addView(actionButton("SMS") { showSmsDialog() },
-            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
-        quickActionsSecond.addView(actionButton("Tools") { showToolsMenu() },
-            LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3) })
-        root.addView(quickActionsSecond)
-
-        val composer = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(7), dp(8), dp(7))
-            background = rounded(Color.parseColor("#0B1725"), Color.parseColor("#29465B"), 20)
-        }
-        val commandInput = EditText(this).apply {
-            hint = "Message SÉVYA…"
-            setHintTextColor(Color.parseColor("#71889D"))
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            maxLines = 3
-            setPadding(dp(12), dp(8), dp(8), dp(8))
-            background = null
-            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
-        }
-        composer.addView(commandInput, LinearLayout.LayoutParams(0, dp(48), 1f))
-        val micButton = actionButton("Mic") { if (active) stop() else start() }
-        composer.addView(micButton, LinearLayout.LayoutParams(dp(54), dp(44)).apply { marginStart = dp(4) })
-        val sendButton = actionButton("Send", true) {
-            val message = commandInput.text.toString().trim()
-            if (message.isNotEmpty()) {
-                commandInput.text.clear()
-                handle(message)
-            }
-        }
-        composer.addView(sendButton, LinearLayout.LayoutParams(dp(66), dp(44)).apply { marginStart = dp(5) })
-        root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
-
-        // Persistent five-destination navigation for the phone layout.
-        val bottomNav = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(5), 0, dp(2))
-            background = rounded(Color.parseColor("#081523"), Color.parseColor("#1D394E"), 16)
-        }
-        fun navItem(caption: String, onTap: () -> Unit) {
-            bottomNav.addView(actionButton(caption, caption == "SÉVYA", onTap),
-                LinearLayout.LayoutParams(0, dp(42), 1f).apply {
-                    marginStart = dp(2); marginEnd = dp(2)
-                })
-        }
-        navItem("Home") { conversationScroll.smoothScrollTo(0, 0) }
-        navItem("Chat") { showChatScreen() }
-        navItem("SÉVYA") { if (active) stop() else start() }
-        navItem("Tools") { showToolsScreen() }
-        navItem("Settings") { showSettingsScreen() }
-        root.addView(bottomNav, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
-
-        setContentView(root)
+        // The home screen is Jetpack Compose; every control calls the same feature code as before.
+        val actions = SevyaActions(
+            toggleVoice = { if (active) stop() else start() },
+            sendMessage = { message -> if (message.isNotBlank()) handle(message.trim()) },
+            openImageOcr = { openImageForOcr() },
+            openDocument = { openDocumentForReading() },
+            readScreen = { readScreenOcr() },
+            checkWeather = { showWeatherCityDialog() },
+            showApps = { showInstalledApps() },
+            callContact = { showCallDialog() },
+            sendSms = { showSmsDialog() },
+            showToolsMenu = { showToolsMenu() },
+            showTools = { showToolsScreen() },
+            showSettings = { showSettingsScreen() },
+            showSettingsMenu = { showSettingsMenu() },
+            showHistory = { showRecentActivity() },
+            weatherCity = { showDashboardWeatherCityDialog() },
+            refreshWeather = { refreshDashboardWeather() },
+            showChat = { showChatScreen() },
+        )
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+        )
+        setContent { SevyaHomeScreen(ui, actions) }
         val savedLog = getSharedPreferences("sevya_chat", MODE_PRIVATE).getString("log", "") ?: ""
         if (savedLog.isNotBlank()) logView.text = savedLog
         refreshDashboardWeather()
@@ -714,7 +503,7 @@ class MainActivity : Activity() {
             .setNegativeButton("Close", null)
             .show()
     }
-    override fun onResume() { super.onResume(); visible = this; if (::liveStatusMonitor.isInitialized) liveStatusMonitor.start(); if (::dashboardWeatherTitle.isInitialized) refreshDashboardWeather() }
+    override fun onResume() { super.onResume(); visible = this; if (::liveStatusMonitor.isInitialized) liveStatusMonitor.start(); refreshDashboardWeather() }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -836,9 +625,7 @@ class MainActivity : Activity() {
         val items = (listOf(entry) + previous.lineSequence().filter { it.isNotBlank() }.toList()).distinct().take(20)
         val history = items.joinToString("\n")
         activityPrefs.edit().putString("items", history).apply()
-        if (::recentActivityView.isInitialized) {
-            recentActivityView.text = items.take(2).joinToString("   •   ")
-        }
+        recentActivityView.text = items.take(2).joinToString("   •   ")
     }
 
     private fun showRecentActivity() {
@@ -851,7 +638,7 @@ class MainActivity : Activity() {
             .setNeutralButton("Clear history") { _, _ ->
                 say("Recent activity clear kar di.")
                 getSharedPreferences("sevya_activity", MODE_PRIVATE).edit().clear().apply()
-                if (::recentActivityView.isInitialized) recentActivityView.text = "No recent activity yet."
+                recentActivityView.text = "No recent activity yet."
             }.show()
     }
 
@@ -877,7 +664,6 @@ class MainActivity : Activity() {
 
     private fun refreshDashboardWeather(city: String =
         getSharedPreferences("sevya_weather", MODE_PRIVATE).getString("city", "Sangrur") ?: "Sangrur") {
-        if (!::dashboardWeatherTitle.isInitialized || !::dashboardWeatherDetails.isInitialized) return
         dashboardWeatherTitle.text = "$city · Updating…"
         dashboardWeatherDetails.text = "Fetching current conditions and 3-day forecast."
         Thread {
@@ -905,10 +691,8 @@ class MainActivity : Activity() {
                 city + " · Weather unavailable" to "Internet ya city name check kijiye. Tap Refresh to retry."
             }
             handler.post {
-                if (::dashboardWeatherTitle.isInitialized && ::dashboardWeatherDetails.isInitialized) {
-                    dashboardWeatherTitle.text = result.first
-                    dashboardWeatherDetails.text = result.second
-                }
+                dashboardWeatherTitle.text = result.first
+                dashboardWeatherDetails.text = result.second
             }
         }.start()
     }
@@ -925,6 +709,7 @@ class MainActivity : Activity() {
         handler.removeCallbacks(listenTask)
         recognizer?.cancel()
         if (ttsReady) tts.stop()
+        ui.voiceLevel = 0f
         status.text = "READY"
     }
 
@@ -960,7 +745,7 @@ class MainActivity : Activity() {
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(p: Bundle?) { status.text = if (onDeviceAvailable) "LISTENING · ON-DEVICE" else "LISTENING · SYSTEM SERVICE" }
             override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(v: Float) {}
+            override fun onRmsChanged(v: Float) { ui.voiceLevel = ((v + 2f) / 12f).coerceIn(0f, 1f) }
             override fun onBufferReceived(b: ByteArray?) {}
             override fun onEndOfSpeech() { status.text = "THINKING" }
             override fun onPartialResults(p: Bundle?) {}
