@@ -138,10 +138,7 @@ private fun ChatTopBar(actions: UiActions) {
 private fun MessageRow(message: ChatMessage, actions: UiActions) {
     val weather = message.weather
     when {
-        weather != null -> Row(Modifier.fillMaxWidth()) {
-            Spacer(Modifier.size(48.dp))
-            WeatherBubble(weather, actions)
-        }
+        weather != null -> WeatherBubble(weather, actions)
         message.fromUser -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Column(
                 Modifier
@@ -182,7 +179,6 @@ private fun MessageRow(message: ChatMessage, actions: UiActions) {
 private fun WeatherBubble(w: WeatherUi, actions: UiActions) {
     Box(
         Modifier
-            .widthIn(max = 320.dp)
             .fillMaxWidth()
             .height(176.dp)
             .neon(Neon.cyan, 18.dp, Color(0xFF071530))

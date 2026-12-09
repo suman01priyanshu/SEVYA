@@ -166,7 +166,7 @@ private fun Hero() {
                     .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Txt(if (listening) "Listening…" else "Hello Priyanshu!", 15f, bold = true, maxLines = 1)
+                    Txt(if (listening) "Listening…" else "Hello Priyanshu!", 15f, bold = true)
                     if (!listening) {
                         Icon(Icons.Filled.Favorite, null, Modifier.padding(start = 4.dp).size(15.dp), Neon.cyan)
                     }

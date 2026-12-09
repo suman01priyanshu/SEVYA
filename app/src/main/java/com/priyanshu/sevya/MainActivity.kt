@@ -567,8 +567,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         visible = this
         liveStatusMonitor.start()
-        UiState.aiReady.value = aiBrain.isConfigured()
         if (!demoMode) {
+            UiState.aiReady.value = aiBrain.isConfigured()
             refreshRecent()
             refreshDashboardWeather()
         }

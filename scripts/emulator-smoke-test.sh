@@ -104,14 +104,29 @@ if run_adb 20 logcat -d -s AndroidRuntime:E | grep -q "FATAL EXCEPTION"; then
 fi
 
 # Screenshots of the Home and Chat screens (demo conversation) so the layout can be reviewed from CI.
-echo "Capturing UI screenshots..."
-run_adb 30 shell am start -n com.priyanshu.sevya/.MainActivity --es sevya_demo 1 --es sevya_screen home >/dev/null || true
-sleep 25
+echo "Capturing UI screenshots on a 360x780dp screen..."
+launch_demo() {
+  run_adb 30 shell am start -n com.priyanshu.sevya/.MainActivity --es sevya_demo 1 --es sevya_screen "$1" >/dev/null || true
+}
+run_adb 20 shell wm size 720x1560 || true
+run_adb 20 shell wm density 320 || true
+run_adb 30 shell am force-stop com.priyanshu.sevya || true
+launch_demo home
+sleep 30
 run_adb 30 exec-out screencap -p > screenshots/home.png || true
-run_adb 30 shell am start -n com.priyanshu.sevya/.MainActivity --es sevya_demo 1 --es sevya_screen chat >/dev/null || true
+# A very tall screen shows the whole Home page without scrolling.
+run_adb 20 shell wm size 720x2900 || true
+sleep 5
+launch_demo home
+sleep 12
+run_adb 30 exec-out screencap -p > screenshots/home_full.png || true
+run_adb 20 shell wm size 720x1560 || true
+sleep 5
+launch_demo chat
 sleep 15
 run_adb 30 exec-out screencap -p > screenshots/chat.png || true
-run_adb 20 shell wm size || true
+run_adb 20 shell wm size reset || true
+run_adb 20 shell wm density reset || true
 if run_adb 20 logcat -d -s AndroidRuntime:E | grep -q "FATAL EXCEPTION"; then
   run_adb 20 logcat -d -s AndroidRuntime:E
   exit 1
