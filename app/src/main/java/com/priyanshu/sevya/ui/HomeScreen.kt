@@ -282,8 +282,11 @@ private fun QuickActions(actions: UiActions) {
                         verticalArrangement = Arrangement.Center
                     ) {
                         Icon(tile.icon, null, Modifier.size(32.dp), tile.color)
-                        Spacer(Modifier.height(6.dp))
-                        Txt(tile.label, 13f, align = TextAlign.Center, lineHeight = 15f, maxLines = 2)
+                        Spacer(Modifier.height(4.dp))
+                        // Fixed two-line label area keeps the icons level when a label has only one line.
+                        Box(Modifier.height(32.dp), contentAlignment = Alignment.Center) {
+                            Txt(tile.label, 13f, align = TextAlign.Center, lineHeight = 15f, maxLines = 2)
+                        }
                     }
                 }
             }

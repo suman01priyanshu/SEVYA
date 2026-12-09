@@ -180,7 +180,7 @@ private fun WeatherBubble(w: WeatherUi, actions: UiActions) {
     Box(
         Modifier
             .fillMaxWidth()
-            .height(176.dp)
+            .height(190.dp)
             .neon(Neon.cyan, 18.dp, Color(0xFF071530))
     ) {
         Canvas(Modifier.matchParentSize()) { drawNightLandscape() }
@@ -240,7 +240,7 @@ private fun DrawScope.drawNightLandscape() {
             center = Offset(random.nextFloat() * w, random.nextFloat() * h * 0.55f)
         )
     }
-    val horizon = h * 0.76f
+    val horizon = h * 0.8f
     drawRect(
         Brush.verticalGradient(listOf(Color.Transparent, Color(0x663DE3FF)), h * 0.5f, horizon),
         topLeft = Offset(0f, h * 0.5f),
@@ -251,9 +251,10 @@ private fun DrawScope.drawNightLandscape() {
         topLeft = Offset(0f, horizon),
         size = Size(w, h - horizon)
     )
+    // Trees stay low on the right so the humidity and wind readings stay on clear sky.
     val trees = listOf(
-        0.02f to 0.36f, 0.08f to 0.48f, 0.15f to 0.32f, 0.22f to 0.42f,
-        0.66f to 0.30f, 0.74f to 0.44f, 0.82f to 0.34f, 0.90f to 0.50f, 0.97f to 0.34f
+        0.02f to 0.36f, 0.08f to 0.46f, 0.15f to 0.30f, 0.22f to 0.38f,
+        0.58f to 0.16f, 0.66f to 0.20f, 0.74f to 0.22f, 0.82f to 0.18f, 0.90f to 0.24f, 0.97f to 0.18f
     )
     for ((fraction, heightFraction) in trees) {
         val x = w * fraction
