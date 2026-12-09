@@ -9,6 +9,8 @@ run_adb() {
 }
 
 mkdir -p screenshots
+# Keep a copy of everything this script prints so a failed run can be read without log access.
+exec > >(tee screenshots/run.log) 2>&1
 diagnostics() {
   {
     echo "--- Emulator diagnostics (bounded) ---"
@@ -19,7 +21,8 @@ diagnostics() {
     timeout 20s "${ADB[@]}" logcat -d -t 250 -s AndroidRuntime:E || true
     echo "--- App log (last 150 lines mentioning sevya) ---"
     timeout 30s "${ADB[@]}" logcat -d -t 2000 | grep -i -E "sevya|AndroidRuntime|FATAL" | tail -150 || true
-  } 2>&1 | tee screenshots/diagnostics.txt
+  } > screenshots/diagnostics.txt 2>&1
+  cat screenshots/diagnostics.txt || true
 }
 trap diagnostics EXIT
 
@@ -53,6 +56,13 @@ for attempt in $(seq 1 12); do
 done
 [[ "$package_manager_ready" == "1" ]] || { echo "Package manager did not respond."; exit 1; }
 
+echo "Relaxing dexopt so the large APK installs quickly on the software-emulated device..."
+timeout 30s adb -s emulator-5554 root || true
+sleep 3
+timeout 60s adb -s emulator-5554 wait-for-device || true
+run_adb 20 shell setprop pm.dexopt.install verify || true
+run_adb 20 shell setprop pm.dexopt.bg-dexopt verify || true
+
 echo "Installing SEVYA APK..."
 date
 run_adb 420 install -r app/build/outputs/apk/debug/app-debug.apk
@@ -83,10 +93,10 @@ fi
 # Screenshots of the Home and Chat screens (demo conversation) so the layout can be reviewed from CI.
 echo "Capturing UI screenshots..."
 run_adb 30 shell am start -n com.priyanshu.sevya/.MainActivity --es sevya_demo 1 --es sevya_screen home >/dev/null || true
-sleep 8
+sleep 25
 run_adb 30 exec-out screencap -p > screenshots/home.png || true
 run_adb 30 shell am start -n com.priyanshu.sevya/.MainActivity --es sevya_demo 1 --es sevya_screen chat >/dev/null || true
-sleep 6
+sleep 15
 run_adb 30 exec-out screencap -p > screenshots/chat.png || true
 run_adb 20 shell wm size || true
 if run_adb 20 logcat -d -s AndroidRuntime:E | grep -q "FATAL EXCEPTION"; then

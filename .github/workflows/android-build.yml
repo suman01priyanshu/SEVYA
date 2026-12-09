@@ -20,7 +20,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
 
     steps:
       - name: Checkout project
@@ -73,7 +73,7 @@ jobs:
         run: gradle --no-daemon testDebugUnitTest
 
       - name: Install and launch on Android emulator
-        timeout-minutes: 20
+        timeout-minutes: 30
         uses: reactivecircus/android-emulator-runner@v2
         env:
           # GitHub-hosted runners may not expose KVM. Permit TCG fallback.
