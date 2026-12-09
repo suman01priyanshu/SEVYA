@@ -13,7 +13,6 @@ import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.*
 import android.provider.ContactsContract.CommonDataKinds.Phone
-import android.provider.AlarmClock
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.speech.RecognitionListener
@@ -34,11 +33,16 @@ import android.speech.tts.Voice
 import com.google.mlkit.vision.common.InputImage
 import com.priyanshu.sevya.ocr.MultiScriptOcr
 import com.priyanshu.sevya.agent.AiBrain
+import com.priyanshu.sevya.agent.AiContext
+import com.priyanshu.sevya.agent.AiReply
+import com.priyanshu.sevya.agent.ToolCalls
 import com.priyanshu.sevya.agent.AgentPlanner
 import com.priyanshu.sevya.agent.AgentActionExecutor
 import com.priyanshu.sevya.agent.Action
 import com.priyanshu.sevya.accessibility.SevyaAccessibilityService
 import com.priyanshu.sevya.intelligence.InstalledAppCatalog
+import com.priyanshu.sevya.intelligence.QuickCommand
+import com.priyanshu.sevya.intelligence.QuickCommands
 import com.priyanshu.sevya.intelligence.TaskKind
 import com.priyanshu.sevya.intelligence.TaskRouter
 import com.priyanshu.sevya.documents.DocumentReader
@@ -52,6 +56,7 @@ import com.priyanshu.sevya.ui.Screen
 import com.priyanshu.sevya.ui.SevyaApp
 import com.priyanshu.sevya.ui.UiActions
 import com.priyanshu.sevya.ui.UiState
+import com.priyanshu.sevya.ui.WeatherCodes
 import com.priyanshu.sevya.ui.WeatherParser
 import com.priyanshu.sevya.ui.WeatherUi
 import androidx.activity.ComponentActivity
@@ -65,6 +70,7 @@ class MainActivity : ComponentActivity() {
         private const val REQUEST_OCR_IMAGE = 702
         private const val REQUEST_DOCUMENT = 703
         private const val MAX_MESSAGES = 120
+        private const val THINKING = "…"
     }
 
     /** The text shown in the status pill; the screens read it from [UiState]. */
@@ -75,6 +81,7 @@ class MainActivity : ComponentActivity() {
     private var demoMode = false
     private lateinit var tts: TextToSpeech
     private lateinit var aiBrain: AiBrain
+    private lateinit var phone: PhoneActions
     private lateinit var appCatalog: InstalledAppCatalog
     private lateinit var agentPlanner: AgentPlanner
     private val taskRouter = TaskRouter()
@@ -104,6 +111,7 @@ class MainActivity : ComponentActivity() {
         )
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         aiBrain = AiBrain(this)
+        phone = PhoneActions(this)
         appCatalog = InstalledAppCatalog(this)
         agentPlanner = AgentPlanner(aiBrain)
         UiState.aiReady.value = aiBrain.isConfigured()
@@ -420,19 +428,7 @@ class MainActivity : ComponentActivity() {
             }.show()
     }
 
-    private fun setTimer(minutes: Int, note: String) {
-        val label = note.ifBlank { "SÉVYA reminder" }
-        val intent = Intent(AlarmClock.ACTION_SET_TIMER)
-            .putExtra(AlarmClock.EXTRA_LENGTH, minutes * 60)
-            .putExtra(AlarmClock.EXTRA_MESSAGE, label)
-            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-        try {
-            startActivity(intent)
-            say("Theek hai, $minutes minute ka timer laga diya: $label.")
-        } catch (_: Exception) {
-            say("Is phone ka clock app timer set nahi kar paaya.")
-        }
-    }
+    private fun setTimer(minutes: Int, note: String) = say(phone.timer(minutes * 60, note))
 
     private fun pickAlarmTime(note: String) {
         val now = Calendar.getInstance()
@@ -440,20 +436,7 @@ class MainActivity : ComponentActivity() {
             now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), false).show()
     }
 
-    private fun setAlarm(hour: Int, minute: Int, note: String) {
-        val label = note.ifBlank { "SÉVYA reminder" }
-        val intent = Intent(AlarmClock.ACTION_SET_ALARM)
-            .putExtra(AlarmClock.EXTRA_HOUR, hour)
-            .putExtra(AlarmClock.EXTRA_MINUTES, minute)
-            .putExtra(AlarmClock.EXTRA_MESSAGE, label)
-            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-        try {
-            startActivity(intent)
-            say("Alarm " + String.format(Locale.US, "%02d:%02d", hour, minute) + " ke liye set kar diya: $label.")
-        } catch (_: Exception) {
-            say("Is phone ka clock app alarm set nahi kar paaya.")
-        }
-    }
+    private fun setAlarm(hour: Int, minute: Int, note: String) = say(phone.alarm(hour, minute, note))
 
     private fun showInstalledApps() {
         val apps = appCatalog.listLaunchableApps()
@@ -691,7 +674,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() { visible = null; stop(); liveStatusMonitor.stop(); super.onPause() }
     override fun onDestroy() {
-        unregisterReceiver(smsResult); recognizer?.destroy(); tts.shutdown(); super.onDestroy()
+        unregisterReceiver(smsResult); recognizer?.destroy(); tts.shutdown(); phone.close(); super.onDestroy()
     }
 
     private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
@@ -816,8 +799,8 @@ class MainActivity : ComponentActivity() {
         status = "READY"
     }
 
-    fun say(t: String) {
-        log("SEVYA: " + t)
+    fun say(t: String, record: Boolean = true) {
+        if (record) log("SEVYA: " + t)
         handler.removeCallbacks(listenTask)
         recognizer?.cancel()
         val spoken = if (UiState.muted.value) "" else SpeechText.forSpeech(t)
@@ -913,12 +896,13 @@ class MainActivity : ComponentActivity() {
             requestAgentPlan(requestText.trim())
             return
         }
+        val quick = QuickCommands.parse(t, minuteOfDay())
+        if (quick != null) { say(execute(quick)); return }
         val messageMatch = Regex("^(.+?) ko (?:sms|message|msg) (?:bhejo|likho|karo)(?: ki)? ?(.*)$", RegexOption.IGNORE_CASE).find(t)
         val callMatch = Regex("^(.+?) ko (?:call|phone)(?: karo| lagao| lagaon)?$").find(low) ?: Regex("^call (.+)$").find(low)
         if (dispatchAgentCommand(t)) return
         when {
             low.isEmpty() -> say("Ji Priyanshu.")
-            low.contains("whatsapp") -> say("WhatsApp bhejna abhi bana nahi hai.")
             low.contains("instagram") -> instagram(low)
             messageMatch != null -> sms(messageMatch.groupValues[1], messageMatch.groupValues[2])
             callMatch != null -> call(callMatch.groupValues[1])
@@ -980,17 +964,8 @@ class MainActivity : ComponentActivity() {
         val routed = taskRouter.route(input)
         when (routed.kind) {
             TaskKind.OPEN_APP -> {
-                val app = appCatalog.find(routed.appQuery.orEmpty())
-                if (app == null) say("Is naam ka installed app nahi mila.")
-                else {
-                    val launch = packageManager.getLaunchIntentForPackage(app.packageName)
-                    if (launch == null) say(app.label + " open nahi ho paaya.")
-                    else {
-                        stop()
-                        startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        log("SÉVYA: " + app.label + " opened.")
-                    }
-                }
+                val (opened, message) = launchApp(routed.appQuery.orEmpty())
+                if (opened) log("SÉVYA: " + message) else say(message)
                 return true
             }
             TaskKind.SCREEN_READ -> {
@@ -1124,7 +1099,7 @@ class MainActivity : ComponentActivity() {
                     aiBrain.saveModel(modelInput.text.toString())
                     UiState.aiReady.value = aiBrain.isConfigured()
                     if (aiBrain.isConfigured()) {
-                        online { aiBrain.ask("Connection test: reply briefly in Hinglish that SÉVYA is connected and ready.") }
+                        online { aiBrain.ask("Connection test: reply briefly in Hinglish that SÉVYA is connected and ready.", remember = false) }
                     } else say("Gemini API key add kijiye.")
                 } catch (e: Exception) {
                     say("AI setup save nahi hua. Model name aur key check kijiye.")
@@ -1144,7 +1119,94 @@ class MainActivity : ComponentActivity() {
             say("Is sawaal ka jawab dene ke liye pehle AI Brain Setup mein free Gemini API key add kijiye.")
             return
         }
-        online { aiBrain.ask(message) }
+        val mine = ++request
+        handler.removeCallbacks(listenTask)
+        recognizer?.cancel()
+        speaking = true
+        status = "SEARCHING"
+        val stamp = System.currentTimeMillis()
+        UiState.messages.add(ChatMessage(false, THINKING, stamp))
+        while (UiState.messages.size > MAX_MESSAGES) UiState.messages.removeAt(0)
+        val context = aiContext()
+        Thread {
+            val reply = try {
+                aiBrain.askStreaming(message, context) { partial ->
+                    handler.post { if (mine == request) setStreamText(stamp, partial) }
+                }
+            } catch (_: Exception) {
+                val problem = "AI se jawab padhne mein dikkat aayi. Dobara try kijiye."
+                AiReply(problem, problem = problem)
+            }
+            handler.post { finishAi(mine, message, stamp, reply) }
+        }.start()
+    }
+
+    private fun finishAi(mine: Int, message: String, stamp: Long, reply: AiReply) {
+        if (mine != request) {
+            // Stopped or replaced meanwhile: keep any partial text, never run phone actions or speak.
+            if (reply.text.isBlank() || reply.problem != null) dropStream(stamp) else setStreamText(stamp, reply.text)
+            saveConversation()
+            return
+        }
+        val results = if (reply.problem == null) ToolCalls.parseAll(reply.calls).map { execute(it) } else emptyList()
+        val finalText = (listOf(reply.text) + results).filter { it.isNotBlank() }.joinToString("\n")
+            .ifBlank { "Yeh kaam main abhi nahi kar paayi. Thoda alag tareeke se boliye." }
+        setStreamText(stamp, finalText)
+        saveConversation()
+        if (reply.problem == null) Thread { aiBrain.remember(message, finalText) }.start()
+        say(finalText, record = false)
+    }
+
+    private fun setStreamText(stamp: Long, text: String) {
+        val index = UiState.messages.indexOfLast { it.timeMs == stamp && !it.fromUser }
+        if (index >= 0) UiState.messages[index] = UiState.messages[index].copy(text = text)
+    }
+
+    private fun dropStream(stamp: Long) {
+        val index = UiState.messages.indexOfLast { it.timeMs == stamp && !it.fromUser }
+        if (index >= 0) UiState.messages.removeAt(index)
+    }
+
+    /** Date, battery and weather that are sent along so Gemini can answer "kal kitne baje..." questions correctly. */
+    private fun aiContext(): String {
+        val battery = getSystemService(BatteryManager::class.java)
+        val percent = battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val weather = UiState.weather.value
+        val weatherLine = if (!weather.loading && weather.error == null && weather.tempC != null)
+            weather.city + " " + weather.tempC + "°C, " + WeatherCodes.describe(weather.code) else null
+        return AiContext.build(java.time.ZonedDateTime.now(), percent, battery?.isCharging == true, weatherLine)
+    }
+
+    private fun minuteOfDay(): Int = Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
+
+    /** Runs one phone action and returns the sentence to say. */
+    private fun execute(command: QuickCommand): String = when (command) {
+        is QuickCommand.Timer -> phone.timer(command.seconds, command.label)
+        is QuickCommand.Alarm -> phone.alarm(command.hour, command.minute, command.label)
+        is QuickCommand.WhatsApp -> sendWhatsApp(command.contact, command.message)
+        is QuickCommand.Torch -> phone.torch(command.on)
+        is QuickCommand.Volume -> phone.volume(command.action, command.percent)
+        is QuickCommand.OpenApp -> launchApp(command.name).second
+        is QuickCommand.Clarify -> command.question
+    }
+
+    private fun sendWhatsApp(who: String, message: String): String {
+        val looksLikeNumber = who.count { it.isDigit() } >= 8 && who.all { it.isDigit() || it in "+ -()" }
+        if (looksLikeNumber) return phone.whatsApp(who, who, message)
+        return when (val found = findContact(who)) {
+            is ContactLookup.Found -> phone.whatsApp(found.name, found.number, message)
+            is ContactLookup.Problem -> found.message
+        }
+    }
+
+    /** Opens an installed app by name. Returns whether it opened, and the sentence to say or log. */
+    private fun launchApp(query: String): Pair<Boolean, String> {
+        val app = appCatalog.find(query) ?: return false to "Is naam ka installed app nahi mila."
+        val launch = packageManager.getLaunchIntentForPackage(app.packageName)
+            ?: return false to (app.label + " open nahi ho paaya.")
+        stop()
+        startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return true to (app.label + " khol diya.")
     }
 
     private fun open(url: String) {
@@ -1214,8 +1276,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun contact(name: String): Pair<String, String>? {
-        if (!granted(Manifest.permission.READ_CONTACTS)) { say("Pehle contacts ki permission dijiye."); return null }
+    private sealed class ContactLookup {
+        class Found(val name: String, val number: String) : ContactLookup()
+        class Problem(val message: String) : ContactLookup()
+    }
+
+    private fun findContact(name: String): ContactLookup {
+        if (!granted(Manifest.permission.READ_CONTACTS)) return ContactLookup.Problem("Pehle contacts ki permission dijiye.")
         val found = LinkedHashMap<String, String>()
         contentResolver.query(Phone.CONTENT_URI, arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER),
             Phone.DISPLAY_NAME + " LIKE ?", arrayOf("%" + name.trim() + "%"), Phone.IS_SUPER_PRIMARY + " DESC")?.use {
@@ -1226,11 +1293,16 @@ class MainActivity : ComponentActivity() {
             }
         }
         val exact = found.entries.firstOrNull { it.key.equals(name.trim(), true) }
-        if (exact != null) return exact.key to exact.value
-        if (found.size == 1) return found.entries.first().toPair()
-        say(if (found.isEmpty()) name + " naam ka contact nahi mila."
+        if (exact != null) return ContactLookup.Found(exact.key, exact.value)
+        if (found.size == 1) return found.entries.first().let { ContactLookup.Found(it.key, it.value) }
+        return ContactLookup.Problem(
+            if (found.isEmpty()) name + " naam ka contact nahi mila."
             else "Kai contacts mile: " + found.keys.take(3).joinToString(", ") + ". Poora naam lekar dobara boliye.")
-        return null
+    }
+
+    private fun contact(name: String): Pair<String, String>? = when (val result = findContact(name)) {
+        is ContactLookup.Found -> result.name to result.number
+        is ContactLookup.Problem -> { say(result.message); null }
     }
 
     private fun lastDigits(number: String) = number.filter { it.isDigit() }.takeLast(4).toList().joinToString(" ")

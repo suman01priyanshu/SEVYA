@@ -41,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -69,8 +70,17 @@ import kotlin.random.Random
 fun ChatScreen(actions: UiActions) {
     val messages = UiState.messages
     val listState = rememberLazyListState()
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
+    // A reply that is still streaming in grows without adding a message, so follow its length too.
+    val lastLength = messages.lastOrNull()?.text?.length ?: 0
+    var shownCount by remember { mutableIntStateOf(messages.size) }
+    LaunchedEffect(messages.size, lastLength) {
+        if (messages.isEmpty()) return@LaunchedEffect
+        if (messages.size != shownCount) {
+            shownCount = messages.size
+            listState.animateScrollToItem(messages.size - 1)
+        } else {
+            listState.scrollToItem(messages.size - 1)
+        }
     }
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(

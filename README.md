@@ -14,6 +14,21 @@ SÉVYA is an Android personal assistant prototype with a cyan holographic interf
 - Weather conditions and a short forecast through Open-Meteo.
 - Optional app launching and a restricted set of accessibility actions after user approval.
 
+## Voice commands
+
+These run on the phone itself, without the cloud AI, in Hindi, English or Hinglish:
+
+| Say | What happens |
+| --- | --- |
+| "10 minute ka timer lagao" | Starts a timer in the clock app |
+| "kal subah 6 baje alarm lagao" | Sets an alarm; "6 baje uthana" always means the morning |
+| "10 minute baad yaad dilana ki chai band karni hai" | Timer with a note |
+| "Rahul ko whatsapp karo hello" | Opens the WhatsApp chat with the message typed; you press send |
+| "torch on karo" / "torch band karo" | Torch |
+| "volume 40 percent kar do", "awaaz kam karo", "mute karo" | Volume |
+
+Anything else goes to Gemini. Gemini streams its answer into the chat as it is written, knows the date, battery and weather, and can call the same actions itself ("aaj shaam 7 baje ka alarm laga do").
+
 ## Interface
 
 The UI is built with Jetpack Compose (neon cyan theme). Home shows the live clock and network speed, a weather card with the next three days, the avatar with a greeting bubble, Tap to Talk / Type Here, eight Quick Actions (Image OCR, Read PDF, Documents, Screen Read, Phone Control, Calls & SMS, Reminders, More) and the latest Recent Activity. Chat shows message bubbles with time, an inline weather card, an attach button, a text box and a microphone bar whose waveform follows your voice.
