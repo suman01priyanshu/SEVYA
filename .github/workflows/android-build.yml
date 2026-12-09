@@ -81,6 +81,7 @@ jobs:
         with:
           # Use a lighter AOSP image to avoid system_server death on TCG-only runners.
           api-level: 28
+          profile: pixel_4a
           target: default
           arch: x86_64
           emulator-boot-timeout: 900
