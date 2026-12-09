@@ -40,7 +40,9 @@ import com.priyanshu.sevya.agent.AgentPlanner
 import com.priyanshu.sevya.agent.AgentActionExecutor
 import com.priyanshu.sevya.agent.Action
 import com.priyanshu.sevya.accessibility.SevyaAccessibilityService
+import com.priyanshu.sevya.intelligence.Devanagari
 import com.priyanshu.sevya.intelligence.InstalledAppCatalog
+import com.priyanshu.sevya.intelligence.NameKey
 import com.priyanshu.sevya.intelligence.QuickCommand
 import com.priyanshu.sevya.intelligence.QuickCommands
 import com.priyanshu.sevya.intelligence.TaskKind
@@ -94,7 +96,20 @@ class MainActivity : ComponentActivity() {
     private var speaking = false
     private var errors = 0
     private var request = 0
-    private var lastId = ""
+    /** Utterances handed to the speech engine that have not finished yet, with their length in characters. */
+    private val activeSpeech = LinkedHashMap<String, Int>()
+    private var streamingAnswer = false
+    private var spokenUpTo = 0
+    private var useOnDevice = false
+    private var userVoice: Voice? = null
+    private var hindiVoice: Voice? = null
+    private var englishVoice: Voice? = null
+    private val speechWatchdog = Runnable {
+        // The engine never said it finished: do not leave SÉVYA stuck "speaking" and deaf.
+        activeSpeech.clear()
+        if (ttsReady) tts.stop()
+        if (!streamingAnswer) { speaking = false; next(300) }
+    }
     private var pending: (() -> Unit)? = null
 
     private val smsResult = object : BroadcastReceiver() {
@@ -144,28 +159,10 @@ class MainActivity : ComponentActivity() {
 
         tts = TextToSpeech(this) { code ->
             ttsReady = code == TextToSpeech.SUCCESS
-            if (ttsReady) {
-                val availableVoices = tts.voices.orEmpty().filter { it.locale.language in setOf("hi", "en") }
-                val savedVoice = getSharedPreferences("sevya_voice", MODE_PRIVATE).getString("voice_name", null)
-                val isFemaleNamedVoice: (Voice) -> Boolean = { voice ->
-                    voice.name.contains("female", true) || voice.name.contains("woman", true) || voice.name.contains("fem", true)
-                }
-                val selectedVoice = savedVoice?.let { name -> availableVoices.firstOrNull { it.name == name } }
-                    ?: availableVoices.firstOrNull { isFemaleNamedVoice(it) && !it.isNetworkConnectionRequired }
-                    ?: availableVoices.firstOrNull { isFemaleNamedVoice(it) }
-                    ?: availableVoices.firstOrNull { !it.isNetworkConnectionRequired && it.locale.language == "hi" }
-                    ?: availableVoices.firstOrNull { !it.isNetworkConnectionRequired }
-                    ?: availableVoices.firstOrNull { it.locale.language == "hi" }
-                if (selectedVoice != null) {
-                    tts.voice = selectedVoice
-                    tts.language = selectedVoice.locale
-                } else {
-                    tts.language = Locale.forLanguageTag("hi-IN")
-                }
-            }
+            if (ttsReady) chooseVoices()
         }
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String?) {}
+            override fun onStart(id: String?) { handler.post { if (id != null && activeSpeech.containsKey(id)) armWatchdog() } }
             override fun onDone(id: String?) { finished(id ?: "") }
             @Deprecated("Deprecated in Java")
             override fun onError(id: String?) { finished(id ?: "") }
@@ -648,7 +645,9 @@ class MainActivity : ComponentActivity() {
 
     private fun showVoiceSetup() {
         if (!ttsReady) { say("Voice engine abhi ready nahi hua. Ek baar phir try kijiye."); return }
-        val voices = (tts.voices ?: emptySet()).filter { it.locale.language in setOf("hi", "en") }
+        val voices = (tts.voices ?: emptySet()).filter {
+            it.locale.language in setOf("hi", "en") && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
+        }
             .sortedWith(compareBy<Voice>(
                 { if (it.name.contains("female", true) || it.name.contains("woman", true) || it.name.contains("fem", true)) 0 else 1 },
                 { it.isNetworkConnectionRequired },
@@ -659,13 +658,21 @@ class MainActivity : ComponentActivity() {
             say("Is phone ke TTS engine mein Hindi ya English voice available nahi hai. Google Speech Services mein voice data install kijiye.")
             return
         }
-        val labels = voices.map { it.name + " · " + it.locale.toLanguageTag() + " · " + if (it.isNetworkConnectionRequired) "Online" else "Offline" }.toTypedArray()
+        val labels = (listOf("Auto · Hindi ke liye Hindi voice, Hinglish ke liye Indian English voice") +
+            voices.map { it.name + " · " + it.locale.toLanguageTag() + " · " + if (it.isNetworkConnectionRequired) "Online" else "Offline" }).toTypedArray()
         AlertDialog.Builder(this).setTitle("Choose SÉVYA voice")
             .setItems(labels) { _, index ->
-                val selected = voices[index]
+                val prefs = getSharedPreferences("sevya_voice", MODE_PRIVATE)
+                if (index == 0) {
+                    prefs.edit().remove("voice_name").apply()
+                    userVoice = null
+                    say("Auto voice select ho gayi. Ab main Hindi aur Hinglish ke liye alag voice use karungi.")
+                    return@setItems
+                }
+                val selected = voices[index - 1]
                 if (tts.setVoice(selected) == TextToSpeech.SUCCESS) {
-                    tts.language = selected.locale
-                    getSharedPreferences("sevya_voice", MODE_PRIVATE).edit().putString("voice_name", selected.name).apply()
+                    userVoice = selected
+                    prefs.edit().putString("voice_name", selected.name).apply()
                     val mode = if (selected.isNetworkConnectionRequired) "online" else "offline"
                     say("Voice update ho gayi. " + selected.locale.displayLanguage + " voice selected, " + mode + " mode.")
                 } else say("Ye voice select nahi ho paayi.")
@@ -791,7 +798,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stop() {
-        request++; active = false; speaking = false; pending = null; lastId = ""
+        request++; active = false; speaking = false; pending = null
+        activeSpeech.clear(); streamingAnswer = false
+        handler.removeCallbacks(speechWatchdog)
         handler.removeCallbacks(listenTask)
         recognizer?.cancel()
         if (ttsReady) tts.stop()
@@ -803,11 +812,11 @@ class MainActivity : ComponentActivity() {
         if (record) log("SEVYA: " + t)
         handler.removeCallbacks(listenTask)
         recognizer?.cancel()
+        streamingAnswer = false
         val spoken = if (UiState.muted.value) "" else SpeechText.forSpeech(t)
-        if (!ttsReady || spoken.isBlank()) { next(300); return }
+        if (!ttsReady || spoken.isBlank()) { speaking = false; next(300); return }
         speaking = true; status = "SPEAKING"
-        lastId = UUID.randomUUID().toString()
-        if (tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, lastId) != TextToSpeech.SUCCESS) { speaking = false; next(300) }
+        if (!queueSpeech(spoken, flush = true)) { speaking = false; next(300) }
     }
 
     /** Reads a chat message aloud again without adding it to the chat. */
@@ -820,9 +829,62 @@ class MainActivity : ComponentActivity() {
         }
         handler.removeCallbacks(listenTask)
         recognizer?.cancel()
+        streamingAnswer = false
         speaking = true; status = "SPEAKING"
-        lastId = UUID.randomUUID().toString()
-        if (tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, lastId) != TextToSpeech.SUCCESS) { speaking = false; next(300) }
+        if (!queueSpeech(spoken, flush = true)) { speaking = false; next(300) }
+    }
+
+    /** Picks the voices: your saved choice, or automatically a Hindi voice for Devanagari and an Indian-English voice for Hinglish. */
+    private fun chooseVoices() {
+        val installed = tts.voices.orEmpty().filter {
+            !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
+        }
+        fun female(v: Voice) = v.name.contains("female", true) || v.name.contains("woman", true) || v.name.contains("fem", true)
+        fun pick(list: List<Voice>) = list.firstOrNull { female(it) && !it.isNetworkConnectionRequired }
+            ?: list.firstOrNull { female(it) }
+            ?: list.firstOrNull { !it.isNetworkConnectionRequired }
+            ?: list.firstOrNull()
+        val saved = getSharedPreferences("sevya_voice", MODE_PRIVATE).getString("voice_name", null)
+        userVoice = saved?.let { name -> installed.firstOrNull { it.name == name } }
+        hindiVoice = pick(installed.filter { it.locale.language == "hi" })
+        englishVoice = pick(installed.filter { it.locale.language == "en" && it.locale.country == "IN" })
+        val first = userVoice ?: englishVoice ?: hindiVoice
+        if (first != null) tts.voice = first else tts.language = Locale.forLanguageTag("hi-IN")
+    }
+
+    private fun applyVoiceFor(text: String) {
+        val wanted = userVoice ?: if (Devanagari.containsDevanagari(text)) hindiVoice else (englishVoice ?: hindiVoice)
+        if (wanted != null && tts.voice?.name != wanted.name) tts.voice = wanted
+    }
+
+    /** Hands text to the speech engine. [flush] = true replaces whatever is being said. Returns false if the engine refused. */
+    private fun queueSpeech(spoken: String, flush: Boolean): Boolean {
+        applyVoiceFor(spoken)
+        if (flush) activeSpeech.clear()
+        val id = UUID.randomUUID().toString()
+        activeSpeech[id] = spoken.length
+        val mode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+        if (tts.speak(spoken, mode, null, id) != TextToSpeech.SUCCESS) { activeSpeech.remove(id); return false }
+        armWatchdog()
+        return true
+    }
+
+    private fun armWatchdog() {
+        handler.removeCallbacks(speechWatchdog)
+        handler.postDelayed(speechWatchdog, 8000L + activeSpeech.values.sum() * 150L)
+    }
+
+    /** Speaks the finished sentences of an answer that is still arriving (or, with [final], whatever is left). */
+    private fun speakStreamed(text: String, final: Boolean) {
+        if (UiState.muted.value || !ttsReady) { spokenUpTo = text.length; return }
+        val (chunks, upTo) = SpeechChunks.next(text, spokenUpTo, final)
+        spokenUpTo = upTo
+        for (chunk in chunks) {
+            val spoken = SpeechText.forSpeech(chunk)
+            if (spoken.isBlank()) continue
+            speaking = true; status = "SPEAKING"
+            queueSpeech(spoken, flush = false)
+        }
     }
 
     private fun toggleMute() {
@@ -835,7 +897,13 @@ class MainActivity : ComponentActivity() {
     fun incoming(t: String) { if (pending == null) say(t) else log(t) }
 
     private fun finished(id: String) {
-        handler.post { if (id == lastId) { speaking = false; next(400) } }
+        handler.post {
+            if (activeSpeech.remove(id) == null) return@post
+            if (activeSpeech.isEmpty()) {
+                handler.removeCallbacks(speechWatchdog)
+                if (!streamingAnswer) { speaking = false; next(400) }
+            } else armWatchdog()
+        }
     }
 
     private fun next(delay: Long) {
@@ -847,11 +915,13 @@ class MainActivity : ComponentActivity() {
         if (!active || speaking) return
         recognizer?.destroy()
         val onDeviceAvailable = Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
-        val r = if (onDeviceAvailable) SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+        // Google's system recognizer understands Hindi far better; the offline one is only the fallback.
+        val onDevice = useOnDevice && onDeviceAvailable
+        val r = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
             else SpeechRecognizer.createSpeechRecognizer(this)
         recognizer = r
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(p: Bundle?) { status = if (onDeviceAvailable) "LISTENING · ON-DEVICE" else "LISTENING · SYSTEM SERVICE" }
+            override fun onReadyForSpeech(p: Bundle?) { status = if (onDevice) "LISTENING · ON-DEVICE" else "LISTENING · SYSTEM SERVICE" }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(v: Float) { UiState.level.floatValue = ((v + 2f) / 12f).coerceIn(0f, 1f) }
             override fun onBufferReceived(b: ByteArray?) {}
@@ -861,20 +931,34 @@ class MainActivity : ComponentActivity() {
             override fun onResults(results: Bundle?) {
                 errors = 0
                 val said = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (said == null) next(500) else handle(said)
+                if (said.isNullOrBlank()) next(500) else handle(said)
             }
             override fun onError(error: Int) {
+                UiState.level.floatValue = 0f
                 errors++
-                if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS || errors > 8) {
-                    log("Sunna band hua (error " + error + "). Dobara Baat shuru karo dabaiye.")
+                if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                    log("Microphone ki permission nahi hai. Settings > App permissions mein allow kijiye.")
+                    stop(); return
+                }
+                // Switch engine when this one cannot work: no offline language pack, or no internet.
+                if (onDevice && (VoiceErrors.isLanguageProblem(error) || VoiceErrors.isOnlineProblem(error))) useOnDevice = false
+                else if (!onDevice && onDeviceAvailable && VoiceErrors.isOnlineProblem(error)) useOnDevice = true
+                if (errors > 8) {
+                    log(VoiceErrors.message(error) + " Dobara mic dabaiye.")
                     stop()
-                } else next(800)
+                } else {
+                    status = VoiceErrors.status(error)
+                    next(if (VoiceErrors.isQuiet(error)) 300 else 900)
+                }
             }
         })
-        r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        val language = getSharedPreferences("sevya_voice", MODE_PRIVATE).getString("recognition_language", "hi-IN")
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, getSharedPreferences("sevya_voice", MODE_PRIVATE).getString("recognition_language", "hi-IN"))
-            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true))
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
+            .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+        if (onDevice) intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        r.startListening(intent)
     }
 
     private fun handle(raw: String) {
@@ -882,7 +966,9 @@ class MainActivity : ComponentActivity() {
         if (raw.trim().lowercase() !in listOf("haan", "han", "ha", "haa", "yes", "haan karo", "yes karo", "stop", "ruko", "band karo", "bas")) {
             recordActivity("Asked", raw)
         }
-        val t = raw.trim().replace(Regex("^(suno )?(sevya|seva|savya|sevia|sewa)\\b[ ,]*", RegexOption.IGNORE_CASE), "")
+        // Hindi speech arrives in Devanagari; commands are matched on a Roman copy, the AI gets the original.
+        val spoken = Devanagari.containsDevanagari(raw)
+        val t = Devanagari.toRoman(raw).trim().replace(Regex("^(suno )?(sevya|seva|savya|sevia|sewa)\\b[ ,]*", RegexOption.IGNORE_CASE), "")
         val low = t.lowercase().trim()
         if (low in listOf("stop", "ruko", "band karo", "bas")) { stop(); return }
         val action = pending
@@ -897,14 +983,19 @@ class MainActivity : ComponentActivity() {
             return
         }
         val quick = QuickCommands.parse(t, minuteOfDay())
-        if (quick != null) { say(execute(quick)); return }
+        if (quick != null) {
+            // A message you dictated in Devanagari must be sent as you said it, not transliterated.
+            val original = if (quick is QuickCommand.WhatsApp && spoken)
+                quick.copy(message = originalTail(raw, quick.message)) else quick
+            say(execute(original)); return
+        }
         val messageMatch = Regex("^(.+?) ko (?:sms|message|msg) (?:bhejo|likho|karo)(?: ki)? ?(.*)$", RegexOption.IGNORE_CASE).find(t)
         val callMatch = Regex("^(.+?) ko (?:call|phone)(?: karo| lagao| lagaon)?$").find(low) ?: Regex("^call (.+)$").find(low)
         if (dispatchAgentCommand(t)) return
         when {
             low.isEmpty() -> say("Ji Priyanshu.")
             low.contains("instagram") -> instagram(low)
-            messageMatch != null -> sms(messageMatch.groupValues[1], messageMatch.groupValues[2])
+            messageMatch != null -> sms(messageMatch.groupValues[1], if (spoken) originalTail(raw, messageMatch.groupValues[2]) else messageMatch.groupValues[2])
             callMatch != null -> call(callMatch.groupValues[1])
             low.contains("time") || low.contains("kitne baje") -> say("Abhi " + SimpleDateFormat("h:mm a", Locale.US).format(Date()) + " hua hai.")
             low.contains("battery") -> say("Battery " + getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) + " percent hai.")
@@ -915,8 +1006,15 @@ class MainActivity : ComponentActivity() {
             low.startsWith("search ") -> wiki(low.removePrefix("search ").removeSuffix(" karo"))
             low.endsWith(" search karo") -> wiki(low.removeSuffix(" search karo"))
             low.endsWith(" kya hai") || low.endsWith(" kaun hai") -> wiki(low.removeSuffix(" kya hai").removeSuffix(" kaun hai"))
-            else -> askAi(t)
+            else -> askAi(if (spoken) raw.trim() else t)
         }
+    }
+
+    /** The last words of [raw] that correspond to [romanTail] (word for word, since conversion never changes the word count). */
+    private fun originalTail(raw: String, romanTail: String): String {
+        val count = romanTail.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
+        val words = raw.trim().split(Regex("\\s+"))
+        return if (count == 0) "" else words.takeLast(count).joinToString(" ")
     }
 
 
@@ -1124,6 +1222,10 @@ class MainActivity : ComponentActivity() {
         recognizer?.cancel()
         speaking = true
         status = "SEARCHING"
+        streamingAnswer = true
+        spokenUpTo = 0
+        activeSpeech.clear()
+        if (ttsReady) tts.stop()
         val stamp = System.currentTimeMillis()
         UiState.messages.add(ChatMessage(false, THINKING, stamp))
         while (UiState.messages.size > MAX_MESSAGES) UiState.messages.removeAt(0)
@@ -1131,7 +1233,9 @@ class MainActivity : ComponentActivity() {
         Thread {
             val reply = try {
                 aiBrain.askStreaming(message, context) { partial ->
-                    handler.post { if (mine == request) setStreamText(stamp, partial) }
+                    handler.post {
+                        if (mine == request) { setStreamText(stamp, partial); speakStreamed(partial, final = false) }
+                    }
                 }
             } catch (_: Exception) {
                 val problem = "AI se jawab padhne mein dikkat aayi. Dobara try kijiye."
@@ -1148,13 +1252,23 @@ class MainActivity : ComponentActivity() {
             saveConversation()
             return
         }
-        val results = if (reply.problem == null) ToolCalls.parseAll(reply.calls).map { execute(it) } else emptyList()
+        if (reply.problem != null) {
+            streamingAnswer = false
+            setStreamText(stamp, reply.text)
+            saveConversation()
+            say(reply.text, record = false)
+            return
+        }
+        val results = ToolCalls.parseAll(reply.calls).map { execute(it) }
         val finalText = (listOf(reply.text) + results).filter { it.isNotBlank() }.joinToString("\n")
             .ifBlank { "Yeh kaam main abhi nahi kar paayi. Thoda alag tareeke se boliye." }
         setStreamText(stamp, finalText)
         saveConversation()
-        if (reply.problem == null) Thread { aiBrain.remember(message, finalText) }.start()
-        say(finalText, record = false)
+        Thread { aiBrain.remember(message, finalText) }.start()
+        // Whatever was not spoken while the answer was arriving, plus the confirmations of phone actions.
+        streamingAnswer = false
+        speakStreamed(finalText, final = true)
+        if (activeSpeech.isEmpty()) { speaking = false; next(400) }
     }
 
     private fun setStreamText(stamp: Long, text: String) {
@@ -1290,6 +1404,16 @@ class MainActivity : ComponentActivity() {
                 val n = it.getString(0) ?: continue
                 val number = it.getString(1) ?: continue
                 if (n !in found) found[n] = number
+            }
+        }
+        if (found.isEmpty()) {
+            // The spelling may differ ("मनप्रीत" / "Manprit" / "Manpreet"): compare spelling-insensitive keys.
+            contentResolver.query(Phone.CONTENT_URI, arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER), null, null, null)?.use {
+                while (it.moveToNext()) {
+                    val n = it.getString(0) ?: continue
+                    val number = it.getString(1) ?: continue
+                    if (n !in found && NameKey.matches(name, n)) found[n] = number
+                }
             }
         }
         val exact = found.entries.firstOrNull { it.key.equals(name.trim(), true) }

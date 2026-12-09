@@ -27,6 +27,8 @@ These run on the phone itself, without the cloud AI, in Hindi, English or Hingli
 | "torch on karo" / "torch band karo" | Torch |
 | "volume 40 percent kar do", "awaaz kam karo", "mute karo" | Volume |
 
+These also work when the phone writes your Hindi speech in Devanagari ("अलार्म लगाओ", "राहुल को व्हाट्सएप करो ..."); a message you dictate is sent exactly as you said it.
+
 Anything else goes to Gemini. Gemini streams its answer into the chat as it is written, knows the date, battery and weather, and can call the same actions itself ("aaj shaam 7 baje ka alarm laga do").
 
 ## Interface
