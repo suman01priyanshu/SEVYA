@@ -60,13 +60,26 @@ echo "Relaxing dexopt so the large APK installs quickly on the software-emulated
 timeout 30s adb -s emulator-5554 root || true
 sleep 3
 timeout 60s adb -s emulator-5554 wait-for-device || true
-run_adb 20 shell setprop pm.dexopt.install verify || true
-run_adb 20 shell setprop pm.dexopt.bg-dexopt verify || true
+run_adb 20 shell setprop pm.dexopt.install assume-verified || true
+run_adb 20 shell setprop pm.dexopt.bg-dexopt assume-verified || true
 
 echo "Installing SEVYA APK..."
 date
-run_adb 420 install -r app/build/outputs/apk/debug/app-debug.apk
-
+install_log=screenshots/install.log
+(
+  timeout --signal=TERM --kill-after=5s 900s "${ADB[@]}" install -r app/build/outputs/apk/debug/app-debug.apk > "$install_log" 2>&1
+  echo "exit=$?" >> "$install_log"
+) &
+install_pid=$!
+while kill -0 "$install_pid" 2>/dev/null; do
+  sleep 30
+  date
+  run_adb 20 shell "ps -A | grep -E 'dex2oat|installd'" || true
+  tail -n 2 "$install_log" || true
+done
+wait "$install_pid" || true
+cat "$install_log"
+grep -q "Success" "$install_log" || { echo "APK install did not succeed."; exit 1; }
 date
 echo "Launching SEVYA..."
 run_adb 30 shell am force-stop com.priyanshu.sevya

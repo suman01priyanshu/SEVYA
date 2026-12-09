@@ -20,6 +20,14 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
 
+    buildTypes {
+        // Shrink only: drops the thousands of unused Compose icons so the APK installs quickly on a slow emulator.
+        getByName("debug") {
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro")
+        }
+    }
+
     // A fixed signing key lets a new APK install over the old one and keep its data.
     // CI passes the key through environment variables; without them the default debug key is used.
     val keystorePath = System.getenv("SEVYA_KEYSTORE_PATH")
