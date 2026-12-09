@@ -14,6 +14,20 @@ SÉVYA is an Android personal assistant prototype with a cyan holographic interf
 - Weather conditions and a short forecast through Open-Meteo.
 - Optional app launching and a restricted set of accessibility actions after user approval.
 
+## Interface
+
+The UI is built with Jetpack Compose (neon cyan theme). Home shows the live clock and network speed, a weather card with the next three days, the avatar with a greeting bubble, Tap to Talk / Type Here, eight Quick Actions (Image OCR, Read PDF, Documents, Screen Read, Phone Control, Calls & SMS, Reminders, More) and the latest Recent Activity. Chat shows message bubbles with time, an inline weather card, an attach button, a text box and a microphone bar whose waveform follows your voice.
+
+<p>
+  <img src="docs/screenshots/home.png" width="240" alt="Home screen">
+  <img src="docs/screenshots/home-actions.png" width="240" alt="Home screen, Quick Actions">
+  <img src="docs/screenshots/chat.png" width="240" alt="Chat screen">
+</p>
+
+The avatar and orb pictures in `app/src/main/res/drawable-nodpi/` are placeholders cropped from the design concept; replace them with your own artwork at a higher resolution when you have it.
+
+Reminders use the phone's clock app (timer or alarm). CI renders the Home and Chat screens on an emulator and publishes the screenshots to the `ci-screenshots` branch; a debug build started with `--es sevya_demo 1` shows sample data for this.
+
 ## Requirements
 
 - Android 8.0 (API 26) or newer.
