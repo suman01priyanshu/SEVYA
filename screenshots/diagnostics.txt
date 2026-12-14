@@ -1,0 +1,39 @@
+--- Emulator diagnostics (bounded) ---
+Mon Dec 14 17:28:48 UTC 2026
+List of devices attached
+emulator-5554          device product:sdk_phone_x86_64 model:Android_SDK_built_for_x86_64 device:generic_x86_64 transport_id:2
+
+1
+Service package: found
+--------- beginning of main
+--------- beginning of system
+--- App log (last 150 lines mentioning sevya) ---
+12-14 17:26:51.148  1864  2497 W BroadcastQueue: Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:com.priyanshu.sevya flg=0x4000010 (has extras) } to com.android.musicfx/.Compatibility$Receiver
+12-14 17:27:00.791  1864  2497 I ActivityManager: Force stopping com.priyanshu.sevya appid=10067 user=0: from pid 3075
+12-14 17:27:01.553  3077  3077 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+12-14 17:27:02.015  3077  3077 D AndroidRuntime: Calling main entry com.android.commands.monkey.Monkey
+12-14 17:27:02.031  3077  3077 W Monkey  : args: [-p, com.priyanshu.sevya, 1]
+12-14 17:27:02.037  3077  3077 W Monkey  :  arg: "com.priyanshu.sevya"
+12-14 17:27:02.037  3077  3077 W Monkey  : data="com.priyanshu.sevya"
+12-14 17:27:02.214  1864  2497 I ActivityManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10200000 cmp=com.priyanshu.sevya/.MainActivity} from uid 0
+12-14 17:27:02.710  3077  3077 I AndroidRuntime: VM exiting with result code 0.
+12-14 17:27:02.885  1864  1891 I ActivityManager: Start proc 3088:com.priyanshu.sevya/u0a67 for activity com.priyanshu.sevya/.MainActivity
+12-14 17:27:11.856  3088  3088 I chatty  : uid=10067(com.priyanshu.sevya) identical 1 line
+12-14 17:27:14.635  1864  2578 I ActivityManager: Force stopping com.priyanshu.sevya appid=10067 user=0: from pid 3128
+12-14 17:27:14.637  1864  2578 I ActivityManager: Killing 3088:com.priyanshu.sevya/u0a67 (adj 0): stop com.priyanshu.sevya
+12-14 17:27:14.639  1864  2578 W ActivityManager: Force removing ActivityRecord{dc95fcb u0 com.priyanshu.sevya/.MainActivity t6}: app died, no saved state
+12-14 17:27:14.706  1715  1763 W SurfaceFlinger: Attempting to destroy on removed layer: AppWindowToken{38a7ec1 token=Token{befd3a8 ActivityRecord{dc95fcb u0 com.priyanshu.sevya/.MainActivity t6}}}#0
+12-14 17:27:15.630  1864  3130 I ActivityManager: START u0 {flg=0x10000000 cmp=com.priyanshu.sevya/.MainActivity (has extras)} from uid 0
+12-14 17:27:15.964  1864  1891 I ActivityManager: Start proc 3135:com.priyanshu.sevya/u0a67 for activity com.priyanshu.sevya/.MainActivity
+12-14 17:27:24.061  3135  3135 I chatty  : uid=10067(com.priyanshu.sevya) identical 1 line
+12-14 17:27:26.632  1864  1897 I ActivityManager: Displayed com.priyanshu.sevya/.MainActivity: +10s690ms (total +24s80ms)
+12-14 17:27:26.949  1715  1954 W SurfaceFlinger: Attempting to set client state on removed layer: Splash Screen com.priyanshu.sevya#0
+12-14 17:27:26.950  1715  1954 W SurfaceFlinger: Attempting to destroy on removed layer: Splash Screen com.priyanshu.sevya#0
+12-14 17:27:27.016  3135  3160 D ProfileInstaller: Installing profile for com.priyanshu.sevya
+12-14 17:28:01.617  3174  3174 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+12-14 17:28:02.917  3174  3174 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-14 17:28:03.672  3174  3174 D AndroidRuntime: Shutting down VM
+12-14 17:28:15.410  3191  3191 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+12-14 17:28:16.340  3191  3191 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-14 17:28:17.155  3191  3191 D AndroidRuntime: Shutting down VM
+12-14 17:28:27.311  1864  2497 I ActivityManager: START u0 {flg=0x10000000 cmp=com.priyanshu.sevya/.MainActivity (has extras)} from uid 0
